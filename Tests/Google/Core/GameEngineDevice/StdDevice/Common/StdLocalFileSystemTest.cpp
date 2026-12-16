@@ -146,3 +146,60 @@ TEST_F(StdLocalFileSystemTest, CreatesFileInFolderOfOtherLetterCase)
 	ASSERT_NE(file, nullptr);
 	EXPECT_EQ(readFile(file), "Skirmish");
 }
+
+TEST_F(StdLocalFileSystemTest, WritesFileInCurrentWorkingDirectory)
+{
+	File *file = m_fileSystem.openFile("SaveInCwd.txt", File::WRITE | File::CREATE | File::BINARY);
+	ASSERT_NE(file, nullptr);
+	EXPECT_EQ(file->write("Hello", 5), 5);
+	file->close();
+
+	EXPECT_TRUE(std::filesystem::exists(m_directory / "SaveInCwd.txt"));
+	file = m_fileSystem.openFile("saveincwd.txt", File::READ | File::BINARY);
+	ASSERT_NE(file, nullptr);
+	EXPECT_EQ(readFile(file), "Hello");
+}
+
+TEST_F(StdLocalFileSystemTest, OverwritesExistingFileCaseInsensitively)
+{
+	const Int beforeCount = countFilesAndFolders();
+	File *file = m_fileSystem.openFile("Data\\INI\\weapon.ini", File::WRITE | File::CREATE | File::TRUNCATE | File::BINARY);
+	ASSERT_NE(file, nullptr);
+	EXPECT_EQ(file->write("Updated", 7), 7);
+	file->close();
+
+	// Must overwrite existing Weapon.ini rather than creating a second differently-cased file.
+	EXPECT_EQ(countFilesAndFolders(), beforeCount);
+	file = m_fileSystem.openFile("Data\\INI\\Weapon.ini", File::READ | File::BINARY);
+	ASSERT_NE(file, nullptr);
+	EXPECT_EQ(readFile(file), "Updated");
+}
+
+TEST_F(StdLocalFileSystemTest, ListsFilesRecursivelyAndCaseInsensitively)
+{
+	writeFile("Data/INI/Object/Sub/Tank.INI", "Tank");
+	writeFile("Data/INI/Object/Plane.ini", "Plane");
+	writeFile("Data/INI/Object/Readme.txt", "Text");
+
+	FilenameList files;
+	m_fileSystem.getFileListInDirectory(AsciiString::TheEmptyString, AsciiString("data\\ini\\"), AsciiString("*.ini"), files, TRUE);
+
+	EXPECT_EQ(files.size(), 3u);
+	EXPECT_NE(files.find(AsciiString("Data\\INI\\Weapon.ini")), files.end());
+	EXPECT_NE(files.find(AsciiString("Data\\INI\\Object\\Plane.ini")), files.end());
+	EXPECT_NE(files.find(AsciiString("Data\\INI\\Object\\Sub\\Tank.INI")), files.end());
+}
+
+TEST_F(StdLocalFileSystemTest, CreatesNestedDirectoriesAndNormalizesToAbsolutePath)
+{
+	EXPECT_TRUE(m_fileSystem.createDirectory(AsciiString("Nested\\Sub\\Dir")));
+	EXPECT_TRUE(std::filesystem::is_directory(m_directory / "Nested" / "Sub" / "Dir"));
+	// Succeeds idempotently when directory already exists.
+	EXPECT_TRUE(m_fileSystem.createDirectory(AsciiString("Nested\\Sub\\Dir")));
+
+	const AsciiString norm = m_fileSystem.normalizePath(AsciiString("Data\\INI\\..\\INI\\Weapon.ini"));
+	EXPECT_FALSE(norm.isEmpty());
+	const std::filesystem::path normPath(norm.str());
+	EXPECT_TRUE(normPath.is_absolute());
+	EXPECT_EQ(normPath.filename(), "Weapon.ini");
+}

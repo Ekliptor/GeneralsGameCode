@@ -29,6 +29,9 @@
 
 
 #include "Common/GameMemory.h"
+#if !defined(_WIN32) && RTS_PLATFORM_SDL
+#include <SDL3/SDL.h>
+#endif
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/rendobj.h"
 #include "WW3D2/hanim.h"
@@ -115,6 +118,9 @@ W3DMouse::~W3DMouse()
 		m_pDev->ShowCursor(FALSE);	//kill DX8 cursor
 		Win32Mouse::setCursor(ARROW); //enable default windows cursor
 	}
+#if !defined(_WIN32) && RTS_PLATFORM_SDL
+	SDL_ShowCursor();
+#endif
 
 	freeD3DAssets();
 	freeW3DAssets();
@@ -426,6 +432,10 @@ void W3DMouse::setCursor( MouseCursor cursor )
 	else if (m_currentRedrawMode == RM_POLYGON)
 	{
 		SetCursor(nullptr);	//Kill Windows Cursor
+#if !defined(_WIN32) && RTS_PLATFORM_SDL
+		if (!m_lostFocus)
+			SDL_HideCursor();
+#endif
 		m_currentD3DCursor=NONE;
 		m_currentW3DCursor=NONE;
 		m_currentPolygonCursor = cursor;
@@ -434,6 +444,10 @@ void W3DMouse::setCursor( MouseCursor cursor )
 	else if (m_currentRedrawMode == RM_W3D)
 	{
 		SetCursor(nullptr);	//Kill Windows Cursor
+#if !defined(_WIN32) && RTS_PLATFORM_SDL
+		if (!m_lostFocus)
+			SDL_HideCursor();
+#endif
 		m_currentD3DCursor=NONE;
 		m_currentPolygonCursor=NONE;
 		if (cursor != m_currentW3DCursor)

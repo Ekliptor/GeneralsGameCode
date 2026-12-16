@@ -20,10 +20,17 @@
 #include "SDLDevice/Common/SDLGlobals.h"
 #include "SDLDevice/GameClient/SDLKeyboard.h"
 
+#include "Common/AudioSettings.h"
 #include "Common/GameAudio.h"
 #include "Common/GameDefines.h"
+#include "GameClient/Display.h"
+#include "GameClient/Keyboard.h"
 #include "GameClient/Mouse.h"
 #include "Win32Device/GameClient/Win32Mouse.h"
+
+#if RTS_RENDERER_BGFX
+#include "BGFXDevice/Common/BgfxBootstrap.h"
+#endif
 
 #include <SDL3/SDL.h>
 
@@ -47,6 +54,18 @@ extern Win32Mouse *TheWin32Mouse;
 SDLGameEngine::SDLGameEngine() = default;
 SDLGameEngine::~SDLGameEngine() = default;
 
+void SDLGameEngine::setBusyState(Bool busyDisplay, Bool busySystem)
+{
+#ifdef _WIN32
+	Win32GameEngine::setBusyState(busyDisplay, busySystem);
+#else
+	if (busyDisplay || busySystem)
+		SDL_DisableScreenSaver();
+	else
+		SDL_EnableScreenSaver();
+#endif
+}
+
 namespace
 {
 	// SDL3 + SDL_WINDOW_FULLSCREEN on macOS reports mouse events in the
@@ -59,6 +78,8 @@ namespace
 	float s_mouseScaleX = 1.0f;
 	float s_mouseScaleY = 1.0f;
 	bool  s_mouseScaleSeeded = false;
+	UnsignedInt s_lastDisplayW = 0;
+	UnsignedInt s_lastDisplayH = 0;
 
 	// Bitmask of mouse buttons we believe are currently down (we forwarded a
 	// DOWN to TheWin32Mouse but no matching UP yet). Used to detect SDL3
@@ -68,9 +89,21 @@ namespace
 	// by the edge-triggered state machine.
 	Uint32 s_heldButtons = 0;
 
+	void getLogicalDisplaySize(UnsignedInt &outW, UnsignedInt &outH)
+	{
+		if (TheDisplay && TheDisplay->getWidth() > 0 && TheDisplay->getHeight() > 0) {
+			outW = TheDisplay->getWidth();
+			outH = TheDisplay->getHeight();
+		} else {
+			outW = DEFAULT_DISPLAY_WIDTH;
+			outH = DEFAULT_DISPLAY_HEIGHT;
+		}
+	}
+
 	void refreshMouseScale()
 	{
 		s_mouseScaleSeeded = true;
+		getLogicalDisplaySize(s_lastDisplayW, s_lastDisplayH);
 		if (!SDLDevice::TheSDLWindow) {
 			s_mouseScaleX = 1.0f;
 			s_mouseScaleY = 1.0f;
@@ -78,7 +111,7 @@ namespace
 		}
 		// SDL3 with SDL_WINDOW_HIGH_PIXEL_DENSITY reports mouse events in
 		// the window's logical-point coordinate system (per SDL3 migration
-		// docs), so the right scale is DEFAULT_DISPLAY_WIDTH / windowPoints.
+		// docs), so the right scale is displayWidth / windowPoints.
 		// We can't trust SDL_GetWindowSize directly — on macOS fullscreen
 		// it has been observed returning the creation request (800×600)
 		// instead of the post-fullscreen point size. Derive points from
@@ -94,26 +127,39 @@ namespace
 		}
 		const float pointW = static_cast<float>(pixW) / density;
 		const float pointH = static_cast<float>(pixH) / density;
-		s_mouseScaleX = static_cast<float>(DEFAULT_DISPLAY_WIDTH)  / pointW;
-		s_mouseScaleY = static_cast<float>(DEFAULT_DISPLAY_HEIGHT) / pointH;
-		DEBUG_LOG(("SDL mouse scale: pixels=%dx%d density=%.3f points=%.1fx%.1f scale=%.5fx%.5f",
-			pixW, pixH, density, pointW, pointH, s_mouseScaleX, s_mouseScaleY));
+		s_mouseScaleX = static_cast<float>(s_lastDisplayW) / pointW;
+		s_mouseScaleY = static_cast<float>(s_lastDisplayH) / pointH;
+		DEBUG_LOG(("SDL mouse scale: display=%ux%u pixels=%dx%d density=%.3f points=%.1fx%.1f scale=%.5fx%.5f",
+			s_lastDisplayW, s_lastDisplayH, pixW, pixH, density, pointW, pointH, s_mouseScaleX, s_mouseScaleY));
+	}
+
+	inline void ensureMouseScaleCurrent()
+	{
+		UnsignedInt curW = 0, curH = 0;
+		getLogicalDisplaySize(curW, curH);
+		if (!s_mouseScaleSeeded || curW != s_lastDisplayW || curH != s_lastDisplayH)
+			refreshMouseScale();
 	}
 
 	inline Sint32 scaleX(float x)
 	{
-		if (!s_mouseScaleSeeded) refreshMouseScale();
+		ensureMouseScaleCurrent();
 		return static_cast<Sint32>(std::lround(x * s_mouseScaleX));
 	}
 	inline Sint32 scaleY(float y)
 	{
-		if (!s_mouseScaleSeeded) refreshMouseScale();
+		ensureMouseScaleCurrent();
 		return static_cast<Sint32>(std::lround(y * s_mouseScaleY));
 	}
 
 	LPARAM packMousePos(Sint32 x, Sint32 y)
 	{
-		return (static_cast<LPARAM>(y & 0xFFFF) << 16) | (x & 0xFFFF);
+		if (x < -32768) x = -32768;
+		else if (x > 32767) x = 32767;
+		if (y < -32768) y = -32768;
+		else if (y > 32767) y = 32767;
+		return (static_cast<LPARAM>(static_cast<Uint16>(static_cast<Sint16>(y))) << 16)
+		     | static_cast<LPARAM>(static_cast<Uint16>(static_cast<Sint16>(x)));
 	}
 
 	// Translate an SDL mouse event into the equivalent WM_* message + LPARAM so
@@ -132,7 +178,9 @@ namespace
 			case SDL_EVENT_MOUSE_BUTTON_UP:
 			{
 				const bool down = (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
-				const bool dbl = down && e.button.clicks >= 2;
+				// Match Win32 double-click cadence: 2nd, 4th, ... clicks are DBLCLK;
+				// 1st, 3rd, ... clicks are normal DOWN.
+				const bool dbl = down && (e.button.clicks >= 2) && ((e.button.clicks % 2) == 0);
 				switch (e.button.button)
 				{
 					case SDL_BUTTON_LEFT:
@@ -153,13 +201,15 @@ namespace
 			case SDL_EVENT_MOUSE_WHEEL:
 			{
 				// WM_MOUSEWHEEL: HIWORD(wParam) = signed wheel delta (WHEEL_DELTA = 120),
-				// lParam = screen-space cursor position (translateEvent calls ScreenToClient).
-				const Sint32 delta = static_cast<Sint32>(e.wheel.y * 120.0f);
+				// lParam = cursor position in game coordinates.
+				Sint32 delta = static_cast<Sint32>(std::lround(e.wheel.y * 120.0f));
+				if (delta == 0 && e.wheel.y != 0.0f)
+					delta = (e.wheel.y > 0.0f) ? 1 : -1;
+				if (delta < -32768) delta = -32768;
+				else if (delta > 32767) delta = 32767;
 				msg = 0x020A; // WM_MOUSEWHEEL literal, matches Win32Mouse::translateEvent
-				wParam = (static_cast<WPARAM>(delta & 0xFFFF) << 16);
-				float mx = 0.0f, my = 0.0f;
-				SDL_GetMouseState(&mx, &my);
-				lParam = packMousePos(scaleX(mx), scaleY(my));
+				wParam = (static_cast<WPARAM>(static_cast<Uint16>(static_cast<Sint16>(delta))) << 16);
+				lParam = packMousePos(scaleX(e.wheel.mouse_x), scaleY(e.wheel.mouse_y));
 				return true;
 			}
 			default:
@@ -170,15 +220,27 @@ namespace
 
 void SDLGameEngine::serviceWindowsOS()
 {
-	if (!s_mouseScaleSeeded) refreshMouseScale();
+	ensureMouseScaleCurrent();
 
 	// SDL3 does not coalesce SDL_EVENT_MOUSE_MOTION; high-Hz mice/trackpads can
 	// emit hundreds per second. Forwarding each one would flood Win32Mouse's
 	// 256-slot ring buffer during frame stalls and silently drop button DOWN/UP
 	// events queued behind them — wedging Mouse::processMouseEvent's edge-
-	// triggered click state machine in MBS_Down. Keep only the latest motion.
+	// triggered click state machine in MBS_Down. Keep only the latest motion,
+	// flushing it immediately before any button/wheel event so ordering stays exact.
 	SDL_Event lastMotion;
 	bool haveMotion = false;
+	auto flushPendingMotion = [&]() {
+		if (haveMotion && TheWin32Mouse)
+		{
+			UINT msg = 0;
+			WPARAM wParam = 0;
+			LPARAM lParam = 0;
+			if (translateMouseEvent(lastMotion, msg, wParam, lParam))
+				TheWin32Mouse->addWin32Event(msg, wParam, lParam, lastMotion.common.timestamp / 1000000u);
+		}
+		haveMotion = false;
+	};
 
 	SDL_Event e;
 	while (SDL_PollEvent(&e))
@@ -194,13 +256,34 @@ void SDLGameEngine::serviceWindowsOS()
 				if (TheAudio)
 					TheAudio->unmuteAudio(AudioManager::MuteAudioReason_WindowFocus);
 				if (TheMouse)
+				{
+					TheMouse->regainFocus();
 					TheMouse->refreshCursorCapture();
+				}
 				break;
 
 			case SDL_EVENT_WINDOW_FOCUS_LOST:
 				setIsActive(FALSE);
-				if (TheAudio)
+				if (TheKeyboard)
+					TheKeyboard->resetKeys();
+				if (TheMouse)
+					TheMouse->loseFocus();
+				if (TheAudio && (!TheAudio->getAudioSettings() || !TheAudio->getAudioSettings()->m_playAudioInBackground))
 					TheAudio->muteAudio(AudioManager::MuteAudioReason_WindowFocus);
+				break;
+
+			case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+#ifndef _WIN32
+				if (!TheMouse || !TheMouse->isCursorCaptured())
+					SDL_ShowCursor();
+#endif
+				break;
+
+			case SDL_EVENT_WINDOW_MOUSE_ENTER:
+#ifndef _WIN32
+				if (TheMouse && isActive())
+					TheMouse->setCursor(TheMouse->getMouseCursor());
+#endif
 				break;
 
 			case SDL_EVENT_WINDOW_RESIZED:
@@ -209,6 +292,20 @@ void SDLGameEngine::serviceWindowsOS()
 			case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
 			case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
 				refreshMouseScale();
+#if RTS_RENDERER_BGFX
+				if (BgfxBootstrap::Is_Initialized() && SDLDevice::TheSDLWindow)
+				{
+					int pixW = 0, pixH = 0;
+					if (SDLDevice::getWindowPixelSize(pixW, pixH) && pixW > 0 && pixH > 0)
+					{
+						UnsignedInt logicalW = 0, logicalH = 0;
+						getLogicalDisplaySize(logicalW, logicalH);
+						const bool windowed = (SDL_GetWindowFlags(SDLDevice::TheSDLWindow) & SDL_WINDOW_FULLSCREEN) == 0;
+						BgfxBootstrap::Ensure_Init(SDLDevice::getNativeWindowHandle(),
+							static_cast<int>(logicalW), static_cast<int>(logicalH), windowed);
+					}
+				}
+#endif
 				break;
 
 			case SDL_EVENT_KEY_DOWN:
@@ -226,6 +323,7 @@ void SDLGameEngine::serviceWindowsOS()
 			case SDL_EVENT_MOUSE_BUTTON_UP:
 			case SDL_EVENT_MOUSE_WHEEL:
 			{
+				flushPendingMotion();
 				if (!TheWin32Mouse)
 					break;
 				UINT msg = 0;
@@ -247,14 +345,7 @@ void SDLGameEngine::serviceWindowsOS()
 		}
 	}
 
-	if (haveMotion && TheWin32Mouse)
-	{
-		UINT msg = 0;
-		WPARAM wParam = 0;
-		LPARAM lParam = 0;
-		if (translateMouseEvent(lastMotion, msg, wParam, lParam))
-			TheWin32Mouse->addWin32Event(msg, wParam, lParam, lastMotion.common.timestamp / 1000000u);
-	}
+	flushPendingMotion();
 
 	// Reconcile held-button state with SDL's current view. If we tracked a
 	// DOWN but SDL says the button is no longer held (UP was dropped across a

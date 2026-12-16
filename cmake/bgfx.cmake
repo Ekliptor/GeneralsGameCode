@@ -7,10 +7,11 @@
 # bgfx + bx + bimg from source. First build takes a few minutes; subsequent
 # builds are incremental.
 
-# Try a pre-installed bgfx first (vcpkg or system).
+# Try a pre-installed bgfx first (vcpkg or system) only if it also supplies
+# the bgfx_compile_shaders helper and shader stdlib needed by Phase 5e.
 find_package(bgfx CONFIG QUIET)
-if(bgfx_FOUND)
-    message(STATUS "Found pre-installed bgfx")
+if(bgfx_FOUND AND COMMAND bgfx_compile_shaders AND DEFINED BGFX_SHADER_INCLUDE_PATH)
+    message(STATUS "Found pre-installed bgfx with shader tools")
     return()
 endif()
 

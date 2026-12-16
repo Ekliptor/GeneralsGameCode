@@ -72,7 +72,7 @@ Bool GetLocalChatConnectionAddress(AsciiString serverName,
 		closesocket(fd);
 	}
 
-	if (localIP != 0 && ntohl(localIP) != INADDR_LOOPBACK)
+	if (localIP != 0 && (ntohl(localIP) & 0xff000000u) != 0x7f000000u)
 	{
 		DEBUG_LOG(("GetLocalChatConnectionAddress: resolved local IP 0x%08x (network order)", localIP));
 		return TRUE;

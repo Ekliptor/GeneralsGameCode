@@ -90,6 +90,7 @@ static UnsignedByte scancodeToDIK(SDL_Scancode sc)
 		case SDL_SCANCODE_LEFTBRACKET:  return 0x1A; // DIK_LBRACKET
 		case SDL_SCANCODE_RIGHTBRACKET: return 0x1B; // DIK_RBRACKET
 		case SDL_SCANCODE_BACKSLASH:    return 0x2B; // DIK_BACKSLASH
+		case SDL_SCANCODE_NONUSHASH:    return 0x2B; // ISO '#' / '~' key
 		case SDL_SCANCODE_SEMICOLON:    return 0x27; // DIK_SEMICOLON
 		case SDL_SCANCODE_APOSTROPHE:   return 0x28; // DIK_APOSTROPHE
 		case SDL_SCANCODE_GRAVE:        return 0x29; // DIK_GRAVE
@@ -189,11 +190,20 @@ void SDLKeyboard::init()
 
 void SDLKeyboard::reset()
 {
+	std::memset(m_events, 0, sizeof(m_events));
+	m_nextFreeIndex = 0;
+	m_nextGetIndex = 0;
 	Keyboard::reset();
 }
 
 void SDLKeyboard::update()
 {
+	// Keep CapsLock modifier synchronized with the OS state (macOS emits
+	// toggle-edge CapsLock transitions that can drift across focus boundaries).
+	if ((SDL_GetModState() & SDL_KMOD_CAPS) != 0)
+		m_modifiers |= KEY_STATE_CAPSLOCK;
+	else
+		m_modifiers &= ~KEY_STATE_CAPSLOCK;
 	Keyboard::update();
 }
 

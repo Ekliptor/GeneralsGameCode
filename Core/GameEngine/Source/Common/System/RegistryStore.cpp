@@ -44,7 +44,11 @@ namespace
 	AsciiString resolveConfigDir()
 	{
 #if RTS_PLATFORM_SDL
+#if RTS_GENERALS
 		if (char *p = SDL_GetPrefPath("EA", "Generals"))
+#else
+		if (char *p = SDL_GetPrefPath("EA", "GeneralsZeroHour"))
+#endif
 		{
 			AsciiString out(p);
 			SDL_free(p);
@@ -167,6 +171,8 @@ Bool RegistryStore::load(AsciiString fname)
 			continue;
 		AsciiString key, val;
 		line.nextToken(&key, "=");
+		if (line.isEmpty() || line.getCharAt(0) != '=')
+			continue;
 		val = line.str() + 1; // skip the '=' that nextToken left behind
 		key.trim();
 		val.trim();
@@ -198,6 +204,17 @@ Bool RegistryStore::getString(AsciiString path, AsciiString name, AsciiString &v
 {
 	const AsciiString key = makeKey(path, name);
 	iterator it = find(key);
+	if (it == end())
+	{
+		for (iterator scan = begin(); scan != end(); ++scan)
+		{
+			if (scan->first.compareNoCase(key) == 0)
+			{
+				it = scan;
+				break;
+			}
+		}
+	}
 	if (it != end())
 	{
 		val = it->second;
@@ -218,6 +235,17 @@ Bool RegistryStore::getUnsignedInt(AsciiString path, AsciiString name, UnsignedI
 {
 	const AsciiString key = makeKey(path, name);
 	iterator it = find(key);
+	if (it == end())
+	{
+		for (iterator scan = begin(); scan != end(); ++scan)
+		{
+			if (scan->first.compareNoCase(key) == 0)
+			{
+				it = scan;
+				break;
+			}
+		}
+	}
 	if (it != end())
 	{
 		val = static_cast<UnsignedInt>(std::strtoul(it->second.str(), nullptr, 10));
@@ -238,7 +266,16 @@ Bool RegistryStore::getUnsignedInt(AsciiString path, AsciiString name, UnsignedI
 
 Bool RegistryStore::setString(AsciiString path, AsciiString name, AsciiString val)
 {
-	(*this)[makeKey(path, name)] = val;
+	const AsciiString key = makeKey(path, name);
+	for (iterator scan = begin(); scan != end(); ++scan)
+	{
+		if (scan->first.compareNoCase(key) == 0)
+		{
+			scan->second = val;
+			return write();
+		}
+	}
+	(*this)[key] = val;
 	return write();
 }
 
@@ -246,6 +283,15 @@ Bool RegistryStore::setUnsignedInt(AsciiString path, AsciiString name, UnsignedI
 {
 	AsciiString asText;
 	asText.format("%u", val);
-	(*this)[makeKey(path, name)] = asText;
+	const AsciiString key = makeKey(path, name);
+	for (iterator scan = begin(); scan != end(); ++scan)
+	{
+		if (scan->first.compareNoCase(key) == 0)
+		{
+			scan->second = asText;
+			return write();
+		}
+	}
+	(*this)[key] = asText;
 	return write();
 }

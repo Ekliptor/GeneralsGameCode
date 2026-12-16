@@ -28,16 +28,17 @@
 //     yields CURLMSG_DONE.
 //   - Resume uses CURLOPT_RESUME_FROM_LARGE and the temp-file size on disk.
 
-#include <atomic>
-
-#include "DownloadDebug.h"
-#include "Download.h"
-#include "stringex.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
+#include <filesystem>
+#include <mutex>
 #include <sys/stat.h>
+
+#include "DownloadDebug.h"
+#include "Download.h"
+#include "stringex.h"
 
 #include <curl/curl.h>
 
@@ -55,15 +56,21 @@
 
 namespace
 {
-	std::atomic<bool> s_curlGlobalInitDone{false};
+	std::once_flag s_curlGlobalInitOnce;
 
 	void ensureCurlGlobalInit()
 	{
-		bool expected = false;
-		if (s_curlGlobalInitDone.compare_exchange_strong(expected, true))
-		{
+		std::call_once(s_curlGlobalInitOnce, []() {
 			curl_global_init(CURL_GLOBAL_DEFAULT);
-		}
+		});
+	}
+
+	bool isUrlUnreservedOrSlash(unsigned char c)
+	{
+		return (c >= 'A' && c <= 'Z') ||
+		       (c >= 'a' && c <= 'z') ||
+		       (c >= '0' && c <= '9') ||
+		       c == '-' || c == '_' || c == '.' || c == '~' || c == '/';
 	}
 
 	void buildFtpUrl(char *out, size_t outLen,
@@ -71,17 +78,29 @@ namespace
 	                  const char *remotePath)
 	{
 		// curl URL-encodes credentials for us via CURLOPT_USERNAME/PASSWORD,
-		// so we just need server + path here.
+		// so we just need server + percent-encoded path here.
 		(void)user;
 		(void)pass;
-		// Normalize backslashes in the remote path (Windows-ism).
-		char path[512];
-		size_t i = 0;
-		for (; remotePath[i] != '\0' && i + 1 < sizeof(path); ++i)
+		static const char kHex[] = "0123456789ABCDEF";
+		char path[1024];
+		size_t outIdx = 0;
+		for (size_t i = 0; remotePath[i] != '\0' && outIdx + 4 < sizeof(path); ++i)
 		{
-			path[i] = (remotePath[i] == '\\') ? '/' : remotePath[i];
+			unsigned char ch = static_cast<unsigned char>(remotePath[i]);
+			if (ch == '\\')
+				ch = '/';
+			if (isUrlUnreservedOrSlash(ch))
+			{
+				path[outIdx++] = static_cast<char>(ch);
+			}
+			else
+			{
+				path[outIdx++] = '%';
+				path[outIdx++] = kHex[(ch >> 4) & 0xF];
+				path[outIdx++] = kHex[ch & 0xF];
+			}
 		}
-		path[i] = '\0';
+		path[outIdx] = '\0';
 		if (path[0] != '/')
 		{
 			snprintf(out, outLen, "ftp://%s/%s", server, path);
@@ -90,6 +109,19 @@ namespace
 		{
 			snprintf(out, outLen, "ftp://%s%s", server, path);
 		}
+	}
+
+	void normalizeLocalPath(char *path)
+	{
+#ifndef _WIN32
+		for (char *p = path; *p != '\0'; ++p)
+		{
+			if (*p == '\\')
+				*p = '/';
+		}
+#else
+		(void)path;
+#endif
 	}
 
 	size_t writeToFileCallback(char *buffer, size_t size, size_t nmemb, void *userdata)
@@ -140,6 +172,7 @@ Cftp::Cftp()
 	m_szRemoteFileName[0] = '\0';
 	m_szLocalFilePath[0] = '\0';
 	m_szLocalFileName[0] = '\0';
+	m_szTempFileName[0] = '\0';
 	m_szServerName[0] = '\0';
 	m_szUserName[0] = '\0';
 	m_szPassword[0] = '\0';
@@ -185,6 +218,7 @@ HRESULT Cftp::DisconnectFromServer()
 	m_iFilePos = 0;
 	m_iBytesRead = 0;
 	m_iFileSize = 0;
+	m_szTempFileName[0] = '\0';
 	return FTP_SUCCEEDED;
 }
 
@@ -208,7 +242,7 @@ HRESULT Cftp::FindFile(LPCSTR szRemoteFileName, int *piSize)
 		return FTP_FAILED;
 	strlcpy(m_szRemoteFileName, szRemoteFileName, sizeof(m_szRemoteFileName));
 
-	char url[512];
+	char url[1280];
 	buildFtpUrl(url, sizeof(url), m_szServerName, m_szUserName, m_szPassword, szRemoteFileName);
 
 	CURL *easy = curl_easy_init();
@@ -224,6 +258,7 @@ HRESULT Cftp::FindFile(LPCSTR szRemoteFileName, int *piSize)
 	curl_easy_setopt(easy, CURLOPT_NOBODY, 1L);
 	curl_easy_setopt(easy, CURLOPT_HEADER, 0L);
 	curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, discardCallback);
+	curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
 	curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 15L);
 	curl_easy_setopt(easy, CURLOPT_TIMEOUT, 30L);
 
@@ -246,23 +281,24 @@ HRESULT Cftp::FindFile(LPCSTR szRemoteFileName, int *piSize)
 
 HRESULT Cftp::FileRecoveryPosition(LPCSTR szLocalFileName, LPCSTR /*szRegistryRoot*/)
 {
+	// Download.cpp expects the byte offset to resume from (0 = start from scratch).
 	if (szLocalFileName == nullptr)
 	{
 		m_iFilePos = 0;
-		return FTP_FAILED;
+		return 0;
 	}
 
 	char downloadfilename[512];
 	GetDownloadFilename(szLocalFileName, downloadfilename, sizeof(downloadfilename));
 
 	FTP_STAT_STRUCT st;
-	if (ftp_stat(downloadfilename, &st) == 0 && st.st_size > 0 && st.st_size < m_iFileSize)
+	if (ftp_stat(downloadfilename, &st) == 0 && st.st_size > 0 && (m_iFileSize <= 0 || st.st_size < m_iFileSize))
 	{
 		m_iFilePos = static_cast<int>(st.st_size);
-		return FTP_SUCCEEDED;
+		return static_cast<HRESULT>(m_iFilePos);
 	}
 	m_iFilePos = 0;
-	return FTP_SUCCEEDED;
+	return 0;
 }
 
 HRESULT Cftp::GetNextFileBlock(LPCSTR szLocalFileName, int *piTotalRead)
@@ -270,22 +306,28 @@ HRESULT Cftp::GetNextFileBlock(LPCSTR szLocalFileName, int *piTotalRead)
 	if (szLocalFileName == nullptr || piTotalRead == nullptr)
 		return FTP_FAILED;
 	strlcpy(m_szLocalFileName, szLocalFileName, sizeof(m_szLocalFileName));
+	normalizeLocalPath(m_szLocalFileName);
 
 	// First call for this file: set up the multi/easy handles and open the
 	// temp output file for append/write.
 	if (m_curlMulti == nullptr)
 	{
-		char downloadfilename[512];
-		GetDownloadFilename(szLocalFileName, downloadfilename, sizeof(downloadfilename));
+		GetDownloadFilename(m_szLocalFileName, m_szTempFileName, sizeof(m_szTempFileName));
+		{
+			std::error_code ec;
+			const std::filesystem::path tempParent = std::filesystem::path(m_szTempFileName).parent_path();
+			if (!tempParent.empty())
+				std::filesystem::create_directories(tempParent, ec);
+		}
 
-		m_pfLocalFile = fopen(downloadfilename, (m_iFilePos > 0) ? "ab" : "wb");
+		m_pfLocalFile = fopen(m_szTempFileName, (m_iFilePos > 0) ? "ab" : "wb");
 		if (m_pfLocalFile == nullptr)
 		{
-			DEBUG_LOG(("Cftp::GetNextFileBlock: could not open %s for write", downloadfilename));
+			DEBUG_LOG(("Cftp::GetNextFileBlock: could not open %s for write", m_szTempFileName));
 			return FTP_FAILED;
 		}
 
-		char url[512];
+		char url[1280];
 		buildFtpUrl(url, sizeof(url), m_szServerName, m_szUserName, m_szPassword, m_szRemoteFileName);
 
 		CURL *easy = curl_easy_init();
@@ -310,6 +352,7 @@ HRESULT Cftp::GetNextFileBlock(LPCSTR szLocalFileName, int *piTotalRead)
 		curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, xferInfoCallback);
 		curl_easy_setopt(easy, CURLOPT_XFERINFODATA, this);
 		curl_easy_setopt(easy, CURLOPT_NOPROGRESS, 0L);
+		curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
 		curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 15L);
 		if (m_iFilePos > 0)
 		{
@@ -361,23 +404,48 @@ HRESULT Cftp::GetNextFileBlock(LPCSTR szLocalFileName, int *piTotalRead)
 		m_curlEasy = nullptr;
 		m_curlMulti = nullptr;
 
+		int closeErr = 0;
 		if (m_pfLocalFile != nullptr)
 		{
-			fclose(m_pfLocalFile);
+			closeErr = fclose(m_pfLocalFile);
 			m_pfLocalFile = nullptr;
 		}
 
-		if (transferResult != CURLE_OK)
+		// Reset resume offset so any subsequent transfer on this Cftp starts fresh.
+		m_iFilePos = 0;
+
+		if (transferResult != CURLE_OK || closeErr != 0)
 		{
-			DEBUG_LOG(("Cftp::GetNextFileBlock: curl failed (%d: %s)",
-				static_cast<int>(transferResult), curl_easy_strerror(transferResult)));
+			DEBUG_LOG(("Cftp::GetNextFileBlock: curl failed (%d: %s, closeErr=%d)",
+				static_cast<int>(transferResult), curl_easy_strerror(transferResult), closeErr));
+			m_szTempFileName[0] = '\0';
 			return FTP_FAILED;
 		}
 
-		// Move the tempfile into place at m_szLocalFileName.
-		char downloadfilename[512];
-		GetDownloadFilename(m_szLocalFileName, downloadfilename, sizeof(downloadfilename));
-		(void)rename(downloadfilename, m_szLocalFileName);
+		// Ensure destination parent directory exists, then move the exact temp file into place.
+		{
+			std::error_code ec;
+			const std::filesystem::path destParent = std::filesystem::path(m_szLocalFileName).parent_path();
+			if (!destParent.empty())
+				std::filesystem::create_directories(destParent, ec);
+		}
+		const char *tempPath = m_szTempFileName[0] ? m_szTempFileName : "";
+		const int renameErr = (tempPath[0] != '\0') ? rename(tempPath, m_szLocalFileName) : -1;
+		if (renameErr != 0)
+		{
+			// Fallback for cross-device move or existing destination on Windows.
+			std::error_code ec;
+			std::filesystem::copy_file(tempPath, m_szLocalFileName,
+				std::filesystem::copy_options::overwrite_existing, ec);
+			if (ec)
+			{
+				DEBUG_LOG(("Cftp::GetNextFileBlock: failed moving %s -> %s", tempPath, m_szLocalFileName));
+				m_szTempFileName[0] = '\0';
+				return FTP_FAILED;
+			}
+			std::filesystem::remove(tempPath, ec);
+		}
+		m_szTempFileName[0] = '\0';
 
 		return FTP_SUCCEEDED;
 	}
@@ -387,14 +455,19 @@ HRESULT Cftp::GetNextFileBlock(LPCSTR szLocalFileName, int *piTotalRead)
 
 void Cftp::GetDownloadFilename(const char *localname, char *downloadname, size_t downloadname_size)
 {
-	char *name = strdup(localname);
+	char *name = strdup(localname ? localname : "file");
+	if (!name)
+	{
+		snprintf(downloadname, downloadname_size, "download/file_%d.tmp", m_iFileSize);
+		return;
+	}
 	char *s = name;
 	while (*s)
 	{
-		if (*s == '\\' || *s == '.' || *s == ' ')
+		if (*s == '\\' || *s == '/' || *s == '.' || *s == ' ' || *s == ':')
 			*s = '_';
 		++s;
 	}
-	snprintf(downloadname, downloadname_size, "download\\%s_%d.tmp", name, m_iFileSize);
+	snprintf(downloadname, downloadname_size, "download/%s_%d.tmp", name, m_iFileSize);
 	free(name);
 }

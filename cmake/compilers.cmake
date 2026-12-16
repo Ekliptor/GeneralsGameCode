@@ -56,7 +56,7 @@ if (NOT IS_VS6_BUILD)
             add_compile_options(/we4267 /we4244 /we4311 /we4312)
         endif()
     else()
-        add_compile_options(-Wsuggest-override)
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wsuggest-override>)
         # Prevent FMA contraction (a*b+c -> fmadd) which skips intermediate
         # rounding and breaks cross-platform deterministic math parity with MSVC (/fp:precise).
         add_compile_options(-ffp-contract=off)
@@ -65,7 +65,10 @@ if (NOT IS_VS6_BUILD)
             # `int64→int` narrowings that would bite on a 64-bit Windows
             # build. Very noisy in legacy DX8/Miles/Bink code; off by default.
             # See docs/Phase6d-64BitAudit.md.
-            add_compile_options(-Wshorten-64-to-32 -Wint-to-pointer-cast -Wpointer-to-int-cast)
+            if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+                add_compile_options(-Wshorten-64-to-32)
+            endif()
+            add_compile_options(-Wint-to-pointer-cast -Wpointer-to-int-cast)
         endif()
     endif()
 else()

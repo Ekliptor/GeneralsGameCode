@@ -1315,7 +1315,7 @@ UnsignedInt GlobalData::generateExeCRC()
 		uint32_t size = sizeof(buffer);
 		if (_NSGetExecutablePath(buffer, &size) != 0) buffer[0] = '\0';
 #else
-		buffer[0] = '\0'; // unused on non-apple unix; CRC stays zero.
+		if (GetModuleFileName(nullptr, buffer, sizeof(buffer)) == 0) buffer[0] = '\0';
 #endif
 		fp = TheFileSystem->openFile(buffer, File::READ | File::BINARY);
 		if (fp != nullptr) {

@@ -79,11 +79,12 @@ EnumeratedIP * IPEnumeration::getAddresses()
 	// Windows path: resolve the local host name to its IP list via getaddrinfo.
 	// Covers retail hosts where the machine name answers in DNS/NetBIOS.
 	char hostname[256];
-	if (gethostname(hostname, sizeof(hostname)) != 0)
+	if (gethostname(hostname, sizeof(hostname) - 1) != 0)
 	{
 		DEBUG_LOG(("Failed call to gethostname; WSAGetLastError returned %d", WSAGetLastError()));
 		return m_IPlist;
 	}
+	hostname[sizeof(hostname) - 1] = '\0';
 	DEBUG_LOG(("Hostname is '%s'", hostname));
 
 	struct addrinfo hints;
@@ -133,7 +134,7 @@ EnumeratedIP * IPEnumeration::getAddresses()
 			continue;
 		if ((ifa->ifa_flags & IFF_LOOPBACK) != 0)
 			continue;
-		if ((ifa->ifa_flags & IFF_UP) == 0)
+		if ((ifa->ifa_flags & (IFF_UP | IFF_RUNNING)) != (IFF_UP | IFF_RUNNING))
 			continue;
 		const sockaddr_in *sin = reinterpret_cast<const sockaddr_in *>(ifa->ifa_addr);
 		const UnsignedInt ip = ntohl(sin->sin_addr.s_addr);
@@ -151,12 +152,19 @@ EnumeratedIP * IPEnumeration::getAddresses()
 
 void IPEnumeration::addNewIP( UnsignedByte a, UnsignedByte b, UnsignedByte c, UnsignedByte d )
 {
+	UnsignedInt ip = AssembleIp(a, b, c, d);
+
+	// Avoid inserting duplicate IP addresses (e.g. aliases / duplicate getaddrinfo entries).
+	for (EnumeratedIP *existing = m_IPlist; existing != nullptr; existing = existing->getNext())
+	{
+		if (existing->getIP() == ip)
+			return;
+	}
+
 	EnumeratedIP *newIP = newInstance(EnumeratedIP);
 
 	AsciiString str;
 	str.format("%d.%d.%d.%d", (int)a, (int)b, (int)c, (int)d);
-
-	UnsignedInt ip = AssembleIp(a, b, c, d);
 
 	newIP->setIPstring(str);
 	newIP->setIP(ip);
@@ -197,11 +205,12 @@ AsciiString IPEnumeration::getMachineName()
 
 	// get the local machine's host name
 	char hostname[256];
-	if (gethostname(hostname, sizeof(hostname)) != 0)
+	if (gethostname(hostname, sizeof(hostname) - 1) != 0)
 	{
 		DEBUG_LOG(("Failed call to gethostname; WSAGetLastError returned %d", WSAGetLastError()));
 		return "";
 	}
+	hostname[sizeof(hostname) - 1] = '\0';
 
 	return AsciiString(hostname);
 }

@@ -71,6 +71,13 @@ static inline void decryptBuf( unsigned char *buf, Int len )
 Transport::Transport()
 {
 	m_udpsock = nullptr;
+	m_port = 0;
+	m_statisticsSlot = 0;
+	m_lastSecond = 0;
+#if defined(RTS_DEBUG)
+	m_useLatency = false;
+	m_usePacketLoss = false;
+#endif
 }
 
 Transport::~Transport()
@@ -97,9 +104,11 @@ Bool Transport::init( UnsignedInt ip, UnsignedShort port )
 		return false;
 
 	int retval = -1;
-	time_t now = timeGetTime();
+	UnsignedInt now = timeGetTime();
 	while ((retval != 0) && ((timeGetTime() - now) < 1000)) {
 		retval = m_udpsock->Bind(ip, port);
+		if (retval != 0)
+			Sleep(10);
 	}
 
 	if (retval != 0) {
@@ -368,9 +377,14 @@ Bool Transport::doRecv()
 Bool Transport::queueSend(UnsignedInt addr, UnsignedShort port, const UnsignedByte *buf, Int len /*,
 						  NetMessageFlags flags, Int id */)
 {
-	if (len < 1 || len > MAX_PACKET_SIZE)
+	static constexpr Int kMaxSendPacketSize =
+		(MAX_PACKET_SIZE > MAX_LANAPI_PACKET_SIZE) ? MAX_PACKET_SIZE : MAX_LANAPI_PACKET_SIZE;
+	static_assert(kMaxSendPacketSize <= static_cast<Int>(sizeof(TransportMessage::data)),
+		"TransportMessage::data must fit both game and LAN packets");
+
+	if (len < 1 || len > kMaxSendPacketSize)
 	{
-		DEBUG_LOG(("Transport::queueSend - Invalid Packet size"));
+		DEBUG_LOG(("Transport::queueSend - Invalid Packet size (%d > %d)", len, kMaxSendPacketSize));
 		return false;
 	}
 

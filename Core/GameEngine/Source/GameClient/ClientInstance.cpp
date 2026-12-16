@@ -18,6 +18,15 @@
 #include "PreRTS.h"
 #include "GameClient/ClientInstance.h"
 
+#ifndef _WIN32
+#include <cerrno>
+#include <cstdlib>
+#include <fcntl.h>
+#include <string>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
 #define GENERALS_GUID "685EAFF2-3216-4265-B047-251C5F4B82F3"
 
 namespace rts
@@ -82,9 +91,56 @@ bool ClientInstance::initialize()
 		break;
 	}
 #else
-	// POSIX: single-instance detection is not implemented — let every instance
-	// run. Set a sentinel so isInitialized() returns true.
-	s_mutexHandle = reinterpret_cast<HANDLE>(1);
+	// POSIX: use an advisory flock() lock file in TMPDIR / /tmp so the OS
+	// automatically releases the lock if the process crashes or exits.
+	const char *tmpDir = std::getenv("TMPDIR");
+	if (!tmpDir || !*tmpDir)
+		tmpDir = "/tmp";
+	std::string basePath(tmpDir);
+	if (!basePath.empty() && basePath.back() != '/')
+		basePath.push_back('/');
+
+	while (true)
+	{
+		std::string lockPath = basePath + "cnc-" + getFirstInstanceName();
+		if (isMultiInstance() && s_instanceIndex > 0u)
+		{
+			lockPath.push_back('-');
+			lockPath.append(std::to_string(s_instanceIndex));
+		}
+		lockPath.append(".lock");
+
+		int fd = ::open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+		if (fd < 0)
+		{
+			// If TMPDIR is unwritable, fall back to allowing execution so we never brick startup.
+			s_mutexHandle = reinterpret_cast<HANDLE>(1);
+			break;
+		}
+
+		if (::flock(fd, LOCK_EX | LOCK_NB) == 0)
+		{
+			// Store fd + 1 so fd == 0 never aliases nullptr.
+			s_mutexHandle = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(fd + 1));
+			break;
+		}
+
+		const int err = errno;
+		::close(fd);
+		if (err == EWOULDBLOCK || err == EAGAIN)
+		{
+			if (isMultiInstance())
+			{
+				++s_instanceIndex;
+				continue;
+			}
+			return false;
+		}
+
+		// Unexpected flock error (e.g. unsupported filesystem) — allow execution.
+		s_mutexHandle = reinterpret_cast<HANDLE>(1);
+		break;
+	}
 #endif
 
 	return true;

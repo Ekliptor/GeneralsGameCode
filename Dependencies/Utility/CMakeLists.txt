@@ -64,6 +64,8 @@ if(NOT WIN32)
     if(HAVE_WCSLCAT)
         target_compile_definitions(deps_utility INTERFACE HAVE_WCSLCAT=1)
     endif()
+    find_package(Threads REQUIRED)
+    target_link_libraries(deps_utility INTERFACE Threads::Threads ${CMAKE_DL_LIBS})
 endif()
 
 target_link_libraries(deps_utility INTERFACE

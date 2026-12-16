@@ -24,6 +24,8 @@
 
 #ifdef _WIN32
 #include <winsock.h>
+#else
+#include <csignal>
 #endif
 
 namespace
@@ -56,8 +58,12 @@ namespace NetworkInit
         });
         return s_started;
 #else
-        s_started = true;
-        return true;
+        std::call_once(s_startupFlag, []() {
+            // Prevent broken sockets from terminating the process with SIGPIPE.
+            std::signal(SIGPIPE, SIG_IGN);
+            s_started = true;
+        });
+        return s_started;
 #endif
     }
 

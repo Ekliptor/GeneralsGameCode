@@ -52,6 +52,8 @@
 #include "GameClient/ChallengeGenerals.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
 
+#include <filesystem>
+
 
 //-----------------------------------------------------------------------------
 // DEFINES ////////////////////////////////////////////////////////////////////
@@ -123,6 +125,7 @@ Bool UserPreferences::load(AsciiString fname)
 
 	m_filename = TheGlobalData->getPath_UserData();
 	m_filename.concat(fname);
+	m_filename = FileSystem::normalizePathSeparators(m_filename);
 
 	FILE *fp = fopen(m_filename.str(), "r");
 	if (fp)
@@ -132,9 +135,13 @@ Bool UserPreferences::load(AsciiString fname)
 		{
 			AsciiString line = buf;
 			line.trim();
+			if (line.isEmpty())
+				continue;
 
 			AsciiString key, val;
 			line.nextToken(&key, "=");
+			if (line.isEmpty() || line.getCharAt(0) != '=')
+				continue;
 			val = line.str() + 1;
 
 			key.trim();
@@ -156,7 +163,15 @@ Bool UserPreferences::write()
 	if (m_filename.isEmpty())
 		return false;
 
-	FILE *fp = fopen(m_filename.str(), "w");
+	const AsciiString normalizedPath = FileSystem::normalizePathSeparators(m_filename);
+	const std::filesystem::path parentDir = std::filesystem::path(normalizedPath.str()).parent_path();
+	if (!parentDir.empty())
+	{
+		std::error_code ec;
+		std::filesystem::create_directories(parentDir, ec);
+	}
+
+	FILE *fp = fopen(normalizedPath.str(), "w");
 	if (fp)
 	{
 		PreferenceMap::const_iterator it = begin();

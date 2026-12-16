@@ -110,8 +110,9 @@ run_installer() {
         echo "Error: ${label}: no setup.exe at: ${cd1}" >&2
         return 1
     fi
-    local tmp
-    tmp="$(mktemp -d -t "cnc-${label,,}-XXXXXX")"
+    local tmp lower_label
+    lower_label="$(printf '%s' "${label}" | tr '[:upper:]' '[:lower:]')"
+    tmp="$(mktemp -d -t "cnc-${lower_label}-XXXXXX")"
 
     echo "[install:${label}] merging CD1+CD2 into ${tmp}"
     merge_cds "${cd1}" "${cd2}" "${tmp}"
@@ -154,7 +155,7 @@ extract_assets() {
     dst="${DEST}/${dest_subdir}"
     mkdir -p -- "${dst}"
     echo "[extract:${label}] rsync ${src}/ -> ${dst}/" >&2
-    rsync -a --info=progress2 \
+    rsync -a \
         --exclude='*.exe' --exclude='*.dll' \
         --exclude='unins*' --exclude='Uninstall*' \
         -- "${src}/" "${dst}/" >&2

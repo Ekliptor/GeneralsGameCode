@@ -36,6 +36,7 @@ public:
 	virtual ~SDLGameEngine() override;
 
 	virtual void serviceWindowsOS() override;
+	virtual void setBusyState(Bool busyDisplay, Bool busySystem) override;
 };
 
 extern class SDLKeyboard *TheSDLKeyboard;

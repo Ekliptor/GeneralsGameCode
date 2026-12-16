@@ -36,6 +36,62 @@
 #include "Common/UserPreferences.h"
 #include "GameLogic/GameLogic.h"
 
+#ifndef _WIN32
+#include <cstdlib>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <unistd.h>
+#endif
+
+static UnsignedInt getLanBindIP(UnsignedInt localIP)
+{
+#ifndef _WIN32
+	// On Linux/macOS/BSD, UDP sockets bound to a specific unicast IP do not
+	// receive 255.255.255.255 / subnet broadcast datagrams. Bind to INADDR_ANY
+	// for non-loopback LAN addresses while keeping loopback bindings specific
+	// so multi-instance local testing (127.0.0.1 / 127.0.0.2) still works.
+	if (localIP != 0 && (localIP & 0xff000000u) != 0x7f000000u)
+		return INADDR_ANY;
+#endif
+	return localIP;
+}
+
+static UnsignedInt resolveLanBroadcastAddr(UnsignedInt localIP)
+{
+#ifndef _WIN32
+	if (localIP != 0 && (localIP & 0xff000000u) != 0x7f000000u)
+	{
+		struct ifaddrs *ifaddr = nullptr;
+		if (getifaddrs(&ifaddr) == 0 && ifaddr != nullptr)
+		{
+			UnsignedInt bcast = INADDR_BROADCAST;
+			for (struct ifaddrs *ifa = ifaddr; ifa != nullptr; ifa = ifa->ifa_next)
+			{
+				if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET)
+					continue;
+				const sockaddr_in *sin = reinterpret_cast<const sockaddr_in *>(ifa->ifa_addr);
+				if (ntohl(sin->sin_addr.s_addr) != localIP)
+					continue;
+				if ((ifa->ifa_flags & IFF_BROADCAST) && ifa->ifa_broadaddr &&
+				    ifa->ifa_broadaddr->sa_family == AF_INET)
+				{
+					const sockaddr_in *bsin = reinterpret_cast<const sockaddr_in *>(ifa->ifa_broadaddr);
+					const UnsignedInt candidate = ntohl(bsin->sin_addr.s_addr);
+					if (candidate != 0)
+						bcast = candidate;
+				}
+				break;
+			}
+			freeifaddrs(ifaddr);
+			return bcast;
+		}
+	}
+#else
+	(void)localIP;
+#endif
+	return INADDR_BROADCAST;
+}
+
 
 static const UnsignedShort lobbyPort = 8086; ///< This is the UDP port used by all LANAPI communication
 
@@ -98,7 +154,8 @@ void LANAPI::init()
 	m_gameStartTime = 0;
 	m_gameStartSeconds = 0;
 	m_transport->reset();
-	m_transport->init(m_localIP, lobbyPort);
+	m_broadcastAddr = resolveLanBroadcastAddr(m_localIP);
+	m_transport->init(getLanBindIP(m_localIP), lobbyPort);
 	m_transport->allowBroadcasts(true);
 
 	m_pendingAction = ACT_NONE;
@@ -111,6 +168,7 @@ void LANAPI::init()
 	m_lastGameopt = "";
 
 #if TELL_COMPUTER_IDENTITY_IN_LAN_LOBBY
+#ifdef _WIN32
 	char userName[UNLEN + 1];
 	DWORD bufSize = ARRAY_SIZE(userName);
 	if (GetUserNameA(userName, &bufSize))
@@ -132,6 +190,23 @@ void LANAPI::init()
 	{
 		m_hostName = "unknown";
 	}
+#else
+	const char *envUser = std::getenv("USER");
+	if (!envUser || !*envUser)
+		envUser = std::getenv("LOGNAME");
+	m_userName = (envUser && *envUser) ? envUser : "unknown";
+
+	char computerName[256];
+	if (gethostname(computerName, sizeof(computerName) - 1) == 0)
+	{
+		computerName[sizeof(computerName) - 1] = '\0';
+		m_hostName = computerName;
+	}
+	else
+	{
+		m_hostName = "unknown";
+	}
+#endif
 #endif
 }
 
@@ -278,7 +353,7 @@ void LANAPI::checkMOTD()
 		Int len;
 		if (fp)
 		{
-			while( (len = fread(buf, 1, 4096, fp)) > 0 )
+			while( (len = static_cast<Int>(fread(buf, 1, sizeof(buf) - 1, fp))) > 0 )
 			{
 				buf[len] = 0;
 				asciiMOTD.concat(buf);
@@ -1274,7 +1349,8 @@ Bool LANAPI::SetLocalIP( UnsignedInt localIP )
 	m_localIP = localIP;
 
 	m_transport->reset();
-	retval = m_transport->init(m_localIP, lobbyPort);
+	m_broadcastAddr = resolveLanBroadcastAddr(m_localIP);
+	retval = m_transport->init(getLanBindIP(m_localIP), lobbyPort);
 	m_transport->allowBroadcasts(true);
 
 	return retval;

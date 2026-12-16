@@ -129,7 +129,10 @@ int main(int argc, char *argv[])
 
 		CommandLine::parseCommandLineForStartup();
 
-		if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
+		const Uint32 sdlInitFlags = TheGlobalData->m_headless
+			? SDL_INIT_EVENTS
+			: (SDL_INIT_VIDEO | SDL_INIT_EVENTS);
+		if (!SDL_Init(sdlInitFlags))
 		{
 			DEBUG_LOG(("SDL_Init failed: %s", SDL_GetError()));
 			shutdownMemoryManager();
@@ -152,11 +155,16 @@ int main(int argc, char *argv[])
 
 			// Apply the "-scale N" multiplier in windowed mode only; fullscreen sizes the
 			// surface to the display, so the multiplier would have no meaningful effect.
-			const Int windowScale = windowed ? TheGlobalData->m_windowScale : 1;
+			const Int windowScale = (windowed && TheGlobalData->m_windowScale > 0)
+				? TheGlobalData->m_windowScale : 1;
+			const Int baseW = (TheGlobalData->m_xResolution > 0)
+				? TheGlobalData->m_xResolution : APP_MAIN_DEFAULT_WIDTH;
+			const Int baseH = (TheGlobalData->m_yResolution > 0)
+				? TheGlobalData->m_yResolution : APP_MAIN_DEFAULT_HEIGHT;
 			SDLDevice::TheSDLWindow = SDL_CreateWindow(
 				"Command and Conquer Generals",
-				APP_MAIN_DEFAULT_WIDTH  * windowScale,
-				APP_MAIN_DEFAULT_HEIGHT * windowScale,
+				baseW * windowScale,
+				baseH * windowScale,
 				flags);
 
 			if (!SDLDevice::TheSDLWindow)
@@ -198,7 +206,10 @@ int main(int argc, char *argv[])
 			delete TheVersion;
 			TheVersion = nullptr;
 			if (SDLDevice::TheSDLWindow)
+			{
 				SDL_DestroyWindow(SDLDevice::TheSDLWindow);
+				SDLDevice::TheSDLWindow = nullptr;
+			}
 			SDL_Quit();
 			shutdownMemoryManager();
 			return exitcode;
@@ -216,17 +227,23 @@ int main(int argc, char *argv[])
 		TheMemoryPoolFactory->memoryPoolUsageReport("AAAMemStats");
 #endif
 
-		shutdownMemoryManager();
-
 		if (SDLDevice::TheSDLWindow)
 		{
 			SDL_DestroyWindow(SDLDevice::TheSDLWindow);
 			SDLDevice::TheSDLWindow = nullptr;
 		}
 		SDL_Quit();
+
+		shutdownMemoryManager();
 	}
 	catch (...)
 	{
+		if (SDLDevice::TheSDLWindow)
+		{
+			SDL_DestroyWindow(SDLDevice::TheSDLWindow);
+			SDLDevice::TheSDLWindow = nullptr;
+		}
+		SDL_Quit();
 	}
 
 	TheAsciiStringCriticalSection = nullptr;

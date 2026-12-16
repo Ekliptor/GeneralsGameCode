@@ -48,7 +48,9 @@ protected:
 	virtual void getKey(KeyboardIO *key) override;
 
 private:
-	enum { EVENT_QUEUE_SIZE = 256 };
+	// Cap strictly below Keyboard::m_keys[256] so updateKeys() always has room
+	// for its KEY_NONE terminator plus an autorepeat slot.
+	enum { EVENT_QUEUE_SIZE = 254 };
 	KeyboardIO m_events[EVENT_QUEUE_SIZE];
 	UnsignedInt m_nextFreeIndex;
 	UnsignedInt m_nextGetIndex;

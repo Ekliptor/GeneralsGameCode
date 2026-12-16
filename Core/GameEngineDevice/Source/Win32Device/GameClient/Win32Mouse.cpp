@@ -30,6 +30,9 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#elif RTS_PLATFORM_SDL
+#include <SDL3/SDL.h>
+#include "SDLDevice/Common/SDLGlobals.h"
 #endif
 
 #include <cstdio>
@@ -105,8 +108,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		{
 
 			result->leftState = MBS_Down;
-			result->pos.x = LOWORD( lParam );
-			result->pos.y = HIWORD( lParam );
+			result->pos.x = (Short)LOWORD( lParam );
+			result->pos.y = (Short)HIWORD( lParam );
 			break;
 
 		}
@@ -116,8 +119,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		{
 
 			result->leftState = MBS_Up;
-			result->pos.x = LOWORD( lParam );
-			result->pos.y = HIWORD( lParam );
+			result->pos.x = (Short)LOWORD( lParam );
+			result->pos.y = (Short)HIWORD( lParam );
 			break;
 
 		}
@@ -127,8 +130,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		{
 
 			result->leftState = MBS_DoubleClick;
-			result->pos.x = LOWORD( lParam );
-			result->pos.y = HIWORD( lParam );
+			result->pos.x = (Short)LOWORD( lParam );
+			result->pos.y = (Short)HIWORD( lParam );
 			break;
 
 		}
@@ -138,8 +141,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		{
 
 			result->middleState = MBS_Down;
-			result->pos.x = LOWORD( lParam );
-			result->pos.y = HIWORD( lParam );
+			result->pos.x = (Short)LOWORD( lParam );
+			result->pos.y = (Short)HIWORD( lParam );
 			break;
 
 		}
@@ -149,8 +152,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		{
 
 			result->middleState = MBS_Up;
-			result->pos.x = LOWORD( lParam );
-			result->pos.y = HIWORD( lParam );
+			result->pos.x = (Short)LOWORD( lParam );
+			result->pos.y = (Short)HIWORD( lParam );
 			break;
 
 		}
@@ -160,8 +163,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		{
 
 			result->middleState = MBS_DoubleClick;
-			result->pos.x = LOWORD( lParam );
-			result->pos.y = HIWORD( lParam );
+			result->pos.x = (Short)LOWORD( lParam );
+			result->pos.y = (Short)HIWORD( lParam );
 			break;
 
 		}
@@ -171,8 +174,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		{
 
 			result->rightState = MBS_Down;
-			result->pos.x = LOWORD( lParam );
-			result->pos.y = HIWORD( lParam );
+			result->pos.x = (Short)LOWORD( lParam );
+			result->pos.y = (Short)HIWORD( lParam );
 			break;
 
 		}
@@ -182,8 +185,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		{
 
 			result->rightState = MBS_Up;
-			result->pos.x = LOWORD( lParam );
-			result->pos.y = HIWORD( lParam );
+			result->pos.x = (Short)LOWORD( lParam );
+			result->pos.y = (Short)HIWORD( lParam );
 			break;
 
 		}
@@ -193,8 +196,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		{
 
 			result->rightState = MBS_DoubleClick;
-			result->pos.x = LOWORD( lParam );
-			result->pos.y = HIWORD( lParam );
+			result->pos.x = (Short)LOWORD( lParam );
+			result->pos.y = (Short)HIWORD( lParam );
 			break;
 
 		}
@@ -203,8 +206,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		case WM_MOUSEMOVE:
 		{
 
-			result->pos.x = LOWORD( lParam );
-			result->pos.y = HIWORD( lParam );
+			result->pos.x = (Short)LOWORD( lParam );
+			result->pos.y = (Short)HIWORD( lParam );
 			break;
 
 		}
@@ -215,8 +218,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 			POINT p;
 
 			// translate the screen mouse position to be relative to the application window
-			p.x = LOWORD( lParam );
-			p.y = HIWORD( lParam );
+			p.x = (Short)LOWORD( lParam );
+			p.y = (Short)HIWORD( lParam );
 #ifdef _WIN32
 			ScreenToClient( ApplicationHWnd, &p );
 #endif
@@ -383,6 +386,10 @@ void Win32Mouse::loseFocus()
 {
 	Mouse::loseFocus();
 	m_lostFocus = true;
+#if !defined(_WIN32) && RTS_PLATFORM_SDL
+	releaseCapture();
+	SDL_ShowCursor();
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -449,10 +456,18 @@ void Win32Mouse::setCursor( MouseCursor cursor )
 		return;	//stop messing with mouse cursor if we don't have focus.
 
 	if (cursor == NONE || !m_visible)
+	{
 		SetCursor( nullptr );
+#if !defined(_WIN32) && RTS_PLATFORM_SDL
+		SDL_HideCursor();
+#endif
+	}
 	else
 	{
 		SetCursor(cursorResources[cursor][m_directionFrame]);
+#if !defined(_WIN32) && RTS_PLATFORM_SDL
+		SDL_ShowCursor();
+#endif
 	}
 
 	// save current cursor
@@ -489,8 +504,12 @@ void Win32Mouse::capture()
 	{
 		onCursorCaptured(true);
 	}
+#elif RTS_PLATFORM_SDL
+	if (SDLDevice::TheSDLWindow && SDL_SetWindowMouseGrab(SDLDevice::TheSDLWindow, true))
+	{
+		onCursorCaptured(true);
+	}
 #else
-	// SDL_CaptureMouse is called elsewhere; nothing Win32-specific to do here.
 	onCursorCaptured(true);
 #endif
 }
@@ -500,10 +519,18 @@ void Win32Mouse::capture()
 //-------------------------------------------------------------------------------------------------
 void Win32Mouse::releaseCapture()
 {
-
+#ifdef _WIN32
 	if (::ClipCursor(nullptr))
 	{
 		onCursorCaptured(false);
 	}
-
+#elif RTS_PLATFORM_SDL
+	if (SDLDevice::TheSDLWindow)
+	{
+		SDL_SetWindowMouseGrab(SDLDevice::TheSDLWindow, false);
+	}
+	onCursorCaptured(false);
+#else
+	onCursorCaptured(false);
+#endif
 }

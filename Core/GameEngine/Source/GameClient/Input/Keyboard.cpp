@@ -145,7 +145,11 @@ void Keyboard::updateKeys()
 		}
 		while( m_keys[ index ].key == KEY_LOST );
 	}
-	while( m_keys[ index++ ].key != KEY_NONE );
+	while( index < ARRAY_SIZE(m_keys) - 1 && m_keys[ index++ ].key != KEY_NONE );
+	if( index >= ARRAY_SIZE(m_keys) - 1 )
+	{
+		m_keys[ ARRAY_SIZE(m_keys) - 1 ].key = KEY_NONE;
+	}
 
 	// update keyboard status array
 	index = 0;
@@ -227,13 +231,18 @@ Bool Keyboard::checkKeyRepeat()
 //		return FALSE;
 
 	// Find end of real keys for this frame
-	while( m_keys[ index ].key != KEY_NONE )
+	while( index < ARRAY_SIZE(m_keys) - 1 && m_keys[ index ].key != KEY_NONE )
 		index++;
+
+	if( index >= ARRAY_SIZE(m_keys) - 1 )
+		return FALSE;
 
 	// Scan Keyboard status array for first key down
 	// long enough to repeat
 	for( key = 0; key < ARRAY_SIZE(m_keyStatus); key++ )
 	{
+		if( key == KEY_CAPS )
+			continue;
 
 		if( BitIsSet( m_keyStatus[ key ].state, KEY_STATE_DOWN ) )
 		{

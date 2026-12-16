@@ -129,23 +129,33 @@ AsciiString GetWSAErrorString( Int error )
 
 UDP::UDP()
 {
-  fd=0;
+  fd = INVALID_SOCKET;
+  myIP = 0;
+  myPort = 0;
+  m_lastError = 0;
+  memset(&addr, 0, sizeof(addr));
 }
 
 UDP::~UDP()
 {
-	if (fd)
+	if (fd != INVALID_SOCKET)
+	{
 		closesocket(fd);
+		fd = INVALID_SOCKET;
+	}
 }
 
 Int UDP::Bind(const char *Host,UnsignedShort port)
 {
-  if (isdigit(Host[0]))
+  if (Host == nullptr || Host[0] == '\0')
+    return UNKNOWN;
+
+  if (isdigit(static_cast<unsigned char>(Host[0])))
     return ( Bind( ntohl(inet_addr(Host)), port) );
 
   UnsignedInt ip = 0;
   if (!resolveHostIPv4(Host, ip))
-    return (0);
+    return UNKNOWN;
   return ( Bind(ip, port) );
 }
 
@@ -156,17 +166,26 @@ Int UDP::Bind(UnsignedInt IP,UnsignedShort Port)
   int retval;
   int status;
 
+  if (fd != INVALID_SOCKET)
+  {
+    closesocket(fd);
+    fd = INVALID_SOCKET;
+  }
+
   IP=htonl(IP);
   Port=htons(Port);
 
+  memset(&addr, 0, sizeof(addr));
   addr.sin_family=AF_INET;
   addr.sin_port=Port;
   addr.sin_addr.s_addr=IP;
   fd=socket(AF_INET,SOCK_DGRAM,DEFAULT_PROTOCOL);
-  if (fd==SOCKET_ERROR)
-    fd=-1;
-  if (fd==-1)
+  if (fd == INVALID_SOCKET || fd == SOCKET_ERROR)
+  {
+    m_lastError = WSAGetLastError();
+    fd = INVALID_SOCKET;
     return(UNKNOWN);
+  }
 
   retval=bind(fd,(struct sockaddr *)&addr,sizeof(addr));
 
@@ -180,7 +199,7 @@ Int UDP::Bind(UnsignedInt IP,UnsignedShort Port)
     status=GetStatus();
     //CERR("Bind failure (" << status << ") IP " << IP << " PORT " << Port )
     closesocket(fd);
-    fd=0;
+    fd = INVALID_SOCKET;
     return(status);
   }
 
@@ -220,6 +239,10 @@ Int UDP::SetBlocking(Int block)
      return(OK);
   #else  // UNIX
    int flags = fcntl(fd, F_GETFL, 0);
+   if (flags < 0)
+   {
+     return(UNKNOWN);
+   }
    if (block==FALSE)          // set nonblocking
      flags |= O_NONBLOCK;
    else                       // set blocking
@@ -239,12 +262,15 @@ Int UDP::Write(const unsigned char *msg,UnsignedInt len,UnsignedInt IP,UnsignedS
   Int retval;
   struct sockaddr_in to;
 
+  if (fd == INVALID_SOCKET) return(BADF);
+
   // This happens frequently
   if ((IP==0)||(port==0)) return(ADDRNOTAVAIL);
 
 #ifndef _WIN32
   errno=0;
 #endif
+  memset(&to, 0, sizeof(to));
   to.sin_port=htons(port);
   to.sin_addr.s_addr=htonl(IP);
   to.sin_family=AF_INET;
@@ -266,22 +292,30 @@ Int UDP::Write(const unsigned char *msg,UnsignedInt len,UnsignedInt IP,UnsignedS
 
 Int UDP::Read(unsigned char *msg,UnsignedInt len,sockaddr_in *from)
 {
+  if (fd == INVALID_SOCKET)
+    return -1;
+
   Int retval;
-  int    alen=sizeof(sockaddr_in);
+  socklen_t alen=sizeof(sockaddr_in);
 
   if (from!=nullptr)
   {
-    retval=recvfrom(fd,(char *)msg,len,0,(struct sockaddr *)from,(socklen_t *)&alen);
+    retval=recvfrom(fd,(char *)msg,len,0,(struct sockaddr *)from,&alen);
     if (retval == SOCKET_ERROR)
 		{
-			if (WSAGetLastError() != WSAEWOULDBLOCK)
+			const Int err = WSAGetLastError();
+#ifdef _WIN32
+			if (err != WSAEWOULDBLOCK)
+#else
+			if (err != EWOULDBLOCK && err != EAGAIN)
+#endif
 			{
 				// failing because of a blocking error isn't really such a bad thing.
-				m_lastError = WSAGetLastError();
+				m_lastError = err;
 #ifdef DEBUG_LOGGING
 				static Int errCount = 0;
 #endif
-				DEBUG_ASSERTLOG(errCount++ > 100, ("UDP::Read() - WSA error is %s", GetWSAErrorString(WSAGetLastError()).str()));
+				DEBUG_ASSERTLOG(errCount++ > 100, ("UDP::Read() - WSA error is %s", GetWSAErrorString(err).str()));
 				retval = -1;
 			} else {
 				retval = 0;
@@ -293,14 +327,19 @@ Int UDP::Read(unsigned char *msg,UnsignedInt len,sockaddr_in *from)
     retval=recvfrom(fd,(char *)msg,len,0,nullptr,nullptr);
     if (retval==SOCKET_ERROR)
 		{
-			if (WSAGetLastError() != WSAEWOULDBLOCK)
+			const Int err = WSAGetLastError();
+#ifdef _WIN32
+			if (err != WSAEWOULDBLOCK)
+#else
+			if (err != EWOULDBLOCK && err != EAGAIN)
+#endif
 			{
 				// failing because of a blocking error isn't really such a bad thing.
-				m_lastError = WSAGetLastError();
+				m_lastError = err;
 #ifdef DEBUG_LOGGING
 				static Int errCount = 0;
 #endif
-				DEBUG_ASSERTLOG(errCount++ > 100, ("UDP::Read() - WSA error is %s", GetWSAErrorString(WSAGetLastError()).str()));
+				DEBUG_ASSERTLOG(errCount++ > 100, ("UDP::Read() - WSA error is %s", GetWSAErrorString(err).str()));
 				retval = -1;
 			} else {
 				retval = 0;
@@ -380,6 +419,12 @@ UDP::sockStat UDP::GetStatus()
 #endif
     case EBADF:
       return BADF;
+    case EADDRINUSE:
+      return ADDRINUSE;
+    case EADDRNOTAVAIL:
+      return ADDRNOTAVAIL;
+    case EPIPE:
+      return PIPE;
     default:
       return UNKNOWN;
   }

@@ -19,6 +19,10 @@ on:
     branches: [main]
     paths:
       - 'Core/**'
+      - 'Generals/**'
+      - 'GeneralsMD/**'
+      - 'Dependencies/**'
+      - 'Tests/**'
       - 'cmake/**'
       - 'tests_bgfx/**'
       - 'CMakeLists.txt'
@@ -27,6 +31,10 @@ on:
     branches: [main]
     paths:
       - 'Core/**'
+      - 'Generals/**'
+      - 'GeneralsMD/**'
+      - 'Dependencies/**'
+      - 'Tests/**'
       - 'cmake/**'
       - 'tests_bgfx/**'
       - 'CMakeLists.txt'
@@ -51,16 +59,20 @@ jobs:
       - name: Install dependencies (Homebrew)
         run: |
           brew update
-          brew install sdl3 openal-soft ffmpeg cmake ninja
+          brew install sdl3 openal-soft ffmpeg icu4c cmake ninja
 
       - name: Configure (bgfx / openal / ffmpeg / sdl — defaults on non-Windows)
         run: |
           cmake -S . -B build_bgfx -G Ninja \
             -DRTS_BUILD_CORE_EXTRAS=ON \
+            -DRTS_BUILD_OPTION_TESTS=ON \
             -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build corei_bgfx + z_ww3d2
-        run: cmake --build build_bgfx --target corei_bgfx z_ww3d2 -j
+      - name: Build games and GoogleTest suites
+        run: cmake --build build_bgfx --target z_generals g_generals z_googletest g_googletest -j
+
+      - name: Run GoogleTest suites
+        run: ctest --test-dir build_bgfx --output-on-failure
 
       - name: Build bgfx test suite
         run: |
