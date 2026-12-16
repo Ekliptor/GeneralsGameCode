@@ -167,7 +167,7 @@ HRESULT CDownload::Abort()
 
 HRESULT CDownload::PumpMessages()
 {
-	int iResult = 0;
+	HRESULT iResult = 0;
 	int timetaken = 0;
 	int averagetimepredicted = -1;
 	static int reenter = 0;

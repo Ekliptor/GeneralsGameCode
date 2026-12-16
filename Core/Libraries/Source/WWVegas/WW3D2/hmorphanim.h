@@ -121,7 +121,7 @@ protected:
 
 	HAnimClass **					PoseData;		// pointer to pose for each morph channel
 	TimeCodedMorphKeysClass *	MorphKeyData;	// morph keys for each channel
-	uint32 *							PivotChannel;	// controlling channel for each pivot/bone
+	uint32_t *						PivotChannel;	// controlling channel for each pivot/bone
 
 };
 

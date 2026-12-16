@@ -18,7 +18,7 @@
 
 #ifndef _HRESULT_DEFINED
 #define _HRESULT_DEFINED
-typedef long HRESULT;
+typedef int32_t HRESULT;
 #endif
 
 // Match bittype.h's existing DWORD definition (unsigned long, not uint32_t).
@@ -49,7 +49,7 @@ typedef float       FLOAT;
 #define S_FALSE ((HRESULT)1)
 #endif
 #ifndef E_FAIL
-#define E_FAIL  ((HRESULT)0x80004005L)
+#define E_FAIL  ((HRESULT)(uint32_t)0x80004005u)
 #endif
 
 typedef void*       HWND;

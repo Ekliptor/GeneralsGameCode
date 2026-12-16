@@ -36,10 +36,15 @@
 // deferred — crash reporting is still useful but stack frames will be
 // empty on macOS until someone ports the walker.
 #include "Lib/BaseType.h"
+#include <cstring>
 AsciiString g_LastErrorDump;
 void StackDump(void (*)(const char*)) {}
 void StackDumpFromContext(DWORD, DWORD, DWORD, void (*)(const char*)) {}
-void FillStackAddresses(void**, unsigned int, unsigned int) {}
+void FillStackAddresses(void** addresses, unsigned int count, unsigned int) {
+    if (addresses && count > 0) {
+        std::memset(addresses, 0, count * sizeof(void*));
+    }
+}
 void StackDumpFromAddresses(void**, unsigned int, void (*)(const char*)) {}
 void GetFunctionDetails(void*, char* name, char* file, unsigned int* line, unsigned int* addr) {
     if (name) *name = '\0';

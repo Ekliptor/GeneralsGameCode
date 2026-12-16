@@ -332,7 +332,17 @@ void XferSave::xferUnicodeString( UnicodeString *unicodeStringData )
 
 	// save string data
 	if( len > 0 )
+	{
+#ifdef _WIN32
 		xferUser( (void *)unicodeStringData->str(), sizeof( WideChar ) * len );
+#else
+		uint16_t diskBuf[ 256 ];
+		const WideChar *src = unicodeStringData->str();
+		for ( Int i = 0; i < len; ++i )
+			diskBuf[ i ] = static_cast<uint16_t>( src[ i ] );
+		xferUser( diskBuf, sizeof( uint16_t ) * len );
+#endif
+	}
 
 }
 

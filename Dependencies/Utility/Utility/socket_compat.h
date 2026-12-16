@@ -131,7 +131,18 @@
 static inline int closesocket(int fd) { return ::close(fd); }
 static inline int ioctlsocket(int fd, long cmd, unsigned long *argp)
 {
-    return ::ioctl(fd, cmd, argp);
+    if (!argp)
+    {
+        errno = EINVAL;
+        return SOCKET_ERROR;
+    }
+    int val = static_cast<int>(*argp);
+    int rc = ::ioctl(fd, static_cast<unsigned long>(cmd), &val);
+    if (rc == 0)
+    {
+        *argp = static_cast<unsigned long>(static_cast<unsigned int>(val));
+    }
+    return rc;
 }
 static inline int WSAGetLastError() { return errno; }
 

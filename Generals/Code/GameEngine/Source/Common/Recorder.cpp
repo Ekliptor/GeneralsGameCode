@@ -823,9 +823,12 @@ void RecorderClass::writeArgument(GameMessageArgumentDataType type, const GameMe
 		case ARGUMENTDATATYPE_TIMESTAMP:
 			m_file->write( &(arg.timestamp), sizeof(arg.timestamp) );
 			break;
-		case ARGUMENTDATATYPE_WIDECHAR:
-			m_file->write( &(arg.wChar), sizeof(arg.wChar) );
+		case ARGUMENTDATATYPE_WIDECHAR: {
+			// Replays serialize WideChar as 2-byte UTF-16 code units on disk.
+			uint16_t wireChar = static_cast<uint16_t>(arg.wChar);
+			m_file->write( &wireChar, sizeof(wireChar) );
 			break;
+		}
 		default:
 			DEBUG_LOG(("Unknown GameMessageArgumentDataType in RecorderClass::writeArgument"));
 			break;
@@ -1571,8 +1574,9 @@ void RecorderClass::readArgument(GameMessageArgumentDataType type, GameMessage *
 			break;
 		}
 		case ARGUMENTDATATYPE_WIDECHAR: {
-			WideChar theid;
-			m_file->read(&theid, sizeof(theid));
+			uint16_t wireChar = 0;
+			m_file->read(&wireChar, sizeof(wireChar));
+			WideChar theid = static_cast<WideChar>(wireChar);
 			msg->appendWideCharArgument(theid);
 #ifdef DEBUG_LOGGING
 			if (m_doingAnalysis)

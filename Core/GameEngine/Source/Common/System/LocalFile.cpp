@@ -442,22 +442,22 @@ Int LocalFile::writeFormat( const Char* format, ... )
 
 Int LocalFile::writeFormat( const WideChar* format, ... )
 {
-	WideChar buffer[1024];
-
+	UnicodeString formatted;
 	va_list args;
 	va_start(args, format);
-	Int length = vswprintf(buffer, sizeof(buffer) / sizeof(WideChar), format, args);
+	formatted.format_va(format, args);
 	va_end(args);
 
+	const Int length = formatted.getLength();
 	if (length <= 0)
 		return length;
 
-	// 2026-04-24 Narrow into UCS-2 staging so the on-disk format is
-	// identical on Win32 and macOS. See readWideChar above.
-	uint16_t diskBuf[1024];
+	// Narrow into UCS-2 staging so the on-disk format is identical on Win32 and POSIX.
+	std::vector<uint16_t> diskBuf(static_cast<size_t>(length));
+	const WideChar* src = formatted.str();
 	for (Int i = 0; i < length; ++i)
-		diskBuf[i] = static_cast<uint16_t>(buffer[i]);
-	return write( diskBuf, length * sizeof(uint16_t) );
+		diskBuf[static_cast<size_t>(i)] = static_cast<uint16_t>(src[i]);
+	return write( diskBuf.data(), static_cast<Int>(length * sizeof(uint16_t)) );
 }
 
 //=================================================================

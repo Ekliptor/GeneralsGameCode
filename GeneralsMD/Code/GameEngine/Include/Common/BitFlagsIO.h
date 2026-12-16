@@ -215,9 +215,19 @@ void BitFlags<NUMBITS, TAG>::xfer(Xfer* xfer)
 
 		// just call the xfer implementation on the data values
 #if RETAIL_COMPATIBLE_CRC
-		xfer->xferUser( this, sizeof( this ) );
+		// Retail 32-bit builds accidentally hashed sizeof(this) == 4 bytes (low 32 bits).
+		uint32_t lowWord = toUnsignedInt();
+		xfer->xferUser( &lowWord, sizeof( lowWord ) );
 #else
-		xfer->xferUser( this, sizeof( *this ) );
+		// Hash a fixed width independent of std::bitset's internal word size (4 vs 8 bytes).
+		constexpr size_t numWords = (NUMBITS + 31) / 32;
+		uint32_t words[numWords ? numWords : 1] = {};
+		for (size_t i = 0; i < NUMBITS; ++i)
+		{
+			if (m_bits.test(i))
+				words[i / 32] |= (uint32_t(1) << (i % 32));
+		}
+		xfer->xferUser( words, numWords * sizeof(uint32_t) );
 #endif
 
 	}

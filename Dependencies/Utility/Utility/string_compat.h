@@ -19,6 +19,7 @@
 // This file contains string macros and alias functions to help compiling on non-windows platforms
 #pragma once
 #include <ctype.h>
+#include <strings.h>
 
 typedef const char* LPCSTR;
 typedef char* LPSTR;
@@ -30,7 +31,7 @@ extern "C" {
 #endif
 inline char *_strlwr(char *str) {
   for (int i = 0; str[i] != '\0'; i++) {
-    str[i] = tolower(str[i]);
+    str[i] = static_cast<char>(tolower(static_cast<unsigned char>(str[i])));
   }
   return str;
 }

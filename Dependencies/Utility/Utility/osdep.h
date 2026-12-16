@@ -10,6 +10,8 @@
 #include <cstring>
 #include <filesystem>
 #include <cerrno>
+#include <string>
+#include <unistd.h>
 
 // _alloca → alloca mapping (used in math headers under _UNIX).
 #ifdef __has_include
@@ -106,10 +108,13 @@ inline unsigned long GetModuleFileName(HMODULE /*mod*/, char* buf, unsigned long
     return 0;
 }
 
+#ifndef _OSDEP_SLEEP_DEFINED_
+#define _OSDEP_SLEEP_DEFINED_
 inline void Sleep(unsigned int ms) {
     struct timespec ts; ts.tv_sec = ms / 1000; ts.tv_nsec = (long)(ms % 1000) * 1000000L;
     nanosleep(&ts, nullptr);
 }
+#endif
 typedef int SOCKET;
 #define INVALID_SOCKET -1
 #define MAX_PATH 260
@@ -233,29 +238,38 @@ inline void GetLocalTime(SYSTEMTIME* st) {
 }
 
 // CopyFile — std::filesystem fallback. Returns non-zero on success (matches
-// Win32's BOOL). failIfExists=TRUE maps to skip_existing behaviour.
+// Win32's BOOL). failIfExists=TRUE fails if dst already exists.
 #include <filesystem>
 #include <system_error>
+inline std::string _osdepNormalizePath(const char* p) {
+    std::string out(p ? p : "");
+    for (char& ch : out) { if (ch == '\\') ch = '/'; }
+    return out;
+}
 inline int CopyFile(const char* src, const char* dst, int failIfExists) {
+    if (!src || !dst) { errno = EINVAL; return 0; }
     std::error_code ec;
     auto opts = failIfExists
-        ? std::filesystem::copy_options::skip_existing
+        ? std::filesystem::copy_options::none
         : std::filesystem::copy_options::overwrite_existing;
-    std::filesystem::copy_file(src, dst, opts, ec);
-    return ec ? 0 : 1;
+    const bool ok = std::filesystem::copy_file(_osdepNormalizePath(src), _osdepNormalizePath(dst), opts, ec);
+    if (ec) { errno = ec.value(); return 0; }
+    return ok ? 1 : 0;
 }
 
 // CreateDirectory / Get|SetCurrentDirectory — std::filesystem fallbacks.
 // Second SECURITY_ATTRIBUTES arg is ignored (always nullptr in this codebase).
 inline int CreateDirectory(const char* path, void* /*secAttrs*/) {
+    if (!path || !*path) { errno = EINVAL; return 0; }
     std::error_code ec;
-    std::filesystem::create_directories(path, ec);
-    return ec ? 0 : 1;
+    std::filesystem::create_directories(_osdepNormalizePath(path), ec);
+    if (ec) { errno = ec.value(); return 0; }
+    return 1;
 }
 inline unsigned long GetCurrentDirectory(unsigned long bufLen, char* buf) {
     std::error_code ec;
     auto p = std::filesystem::current_path(ec).string();
-    if (ec) return 0;
+    if (ec) { errno = ec.value(); return 0; }
     if (buf && bufLen > p.size()) {
         std::memcpy(buf, p.c_str(), p.size() + 1);
         return static_cast<unsigned long>(p.size());
@@ -263,13 +277,18 @@ inline unsigned long GetCurrentDirectory(unsigned long bufLen, char* buf) {
     return static_cast<unsigned long>(p.size() + 1);
 }
 inline int SetCurrentDirectory(const char* path) {
+    if (!path || !*path) { errno = EINVAL; return 0; }
     std::error_code ec;
-    std::filesystem::current_path(path, ec);
-    return ec ? 0 : 1;
+    std::filesystem::current_path(_osdepNormalizePath(path), ec);
+    if (ec) { errno = ec.value(); return 0; }
+    return 1;
 }
 inline int DeleteFile(const char* path) {
+    if (!path || !*path) { errno = EINVAL; return 0; }
     std::error_code ec;
-    return std::filesystem::remove(path, ec) ? 1 : 0;
+    const bool ok = std::filesystem::remove(_osdepNormalizePath(path), ec);
+    if (ec) { errno = ec.value(); return 0; }
+    return ok ? 1 : 0;
 }
 
 // Win32 DLL loading — on non-Windows we use dlopen/dlsym/dlclose. Only the
@@ -321,11 +340,24 @@ inline unsigned int GetDoubleClickTime() { return 500; }
 #define FORMAT_MESSAGE_FROM_SYSTEM 0x00001000
 #endif
 inline unsigned long GetLastError() { return (unsigned long)errno; }
+inline void _osdepStrerror(int code, char* out, size_t outSize) {
+    if (!out || outSize == 0) return;
+    out[0] = '\0';
+#if defined(__GLIBC__) && defined(_GNU_SOURCE)
+    const char* s = strerror_r(code, out, outSize);
+    if (s && s != out) { std::snprintf(out, outSize, "%s", s); }
+#else
+    if (strerror_r(code, out, outSize) != 0) {
+        std::snprintf(out, outSize, "errno %d", code);
+    }
+#endif
+}
 inline unsigned long FormatMessageW(unsigned long /*flags*/, const void* /*src*/,
                                     unsigned long code, unsigned long /*lang*/,
                                     wchar_t* buf, unsigned long bufLen, void* /*args*/) {
     if (!buf || bufLen == 0) return 0;
-    const char* msg = std::strerror((int)code);
+    char msg[256];
+    _osdepStrerror(static_cast<int>(code), msg, sizeof(msg));
     unsigned long i = 0;
     while (msg[i] && i + 1 < bufLen) { buf[i] = (wchar_t)(unsigned char)msg[i]; ++i; }
     buf[i] = L'\0';
@@ -335,7 +367,7 @@ inline unsigned long FormatMessageA(unsigned long /*flags*/, const void* /*src*/
                                     unsigned long code, unsigned long /*lang*/,
                                     char* buf, unsigned long bufLen, void* /*args*/) {
     if (!buf || bufLen == 0) return 0;
-    std::snprintf(buf, bufLen, "%s", std::strerror((int)code));
+    _osdepStrerror(static_cast<int>(code), buf, bufLen);
     return (unsigned long)std::strlen(buf);
 }
 #define FormatMessage FormatMessageA
@@ -367,8 +399,8 @@ inline int MessageBoxA(void* /*hwnd*/, const char* text, const char* caption, un
     std::fprintf(stderr, "[%s] %s\n", caption ? caption : "Message", text ? text : "");
     return IDOK;
 }
-inline int MessageBoxW(void* /*hwnd*/, const wchar_t* /*text*/, const wchar_t* /*caption*/, unsigned int /*type*/) {
-    std::fprintf(stderr, "[MessageBoxW] (wide message)\n");
+inline int MessageBoxW(void* /*hwnd*/, const wchar_t* text, const wchar_t* caption, unsigned int /*type*/) {
+    std::fprintf(stderr, "[%ls] %ls\n", caption ? caption : L"Message", text ? text : L"");
     return IDOK;
 }
 #define MessageBox MessageBoxA

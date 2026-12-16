@@ -21,14 +21,32 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <cstdint>
+#include <time.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 
 inline int GetCurrentThreadId()
 {
+#if defined(__APPLE__)
+  uint64_t tid = 0;
+  pthread_threadid_np(nullptr, &tid);
+  return static_cast<int>(tid);
+#elif defined(__linux__) && defined(SYS_gettid)
+  return static_cast<int>(syscall(SYS_gettid));
+#else
   return static_cast<int>(reinterpret_cast<uintptr_t>(pthread_self()));
+#endif
 }
 
-inline void Sleep(int ms)
+#ifndef _OSDEP_SLEEP_DEFINED_
+#define _OSDEP_SLEEP_DEFINED_
+inline void Sleep(unsigned int ms)
 {
-  usleep(ms * 1000);
+  struct timespec ts;
+  ts.tv_sec = ms / 1000;
+  ts.tv_nsec = static_cast<long>(ms % 1000) * 1000000L;
+  nanosleep(&ts, nullptr);
 }
+#endif
 

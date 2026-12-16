@@ -35,11 +35,7 @@ void StackDump(void (*callback)(const char*));
 
 // Writes a stackdump (provide a callback : gets called per line)
 // If callback is nullptr then will write using OuputDebugString
-#ifdef _WIN32
 void StackDumpFromContext(DWORD eip,DWORD esp,DWORD ebp, void (*callback)(const char*));
-#else
-void StackDumpFromContext(unsigned int eip,unsigned int esp,unsigned int ebp, void (*callback)(const char*));
-#endif
 
 // Gets count* addresses from the current stack
 void FillStackAddresses(void**addresses, unsigned int count, unsigned int skip = 0);

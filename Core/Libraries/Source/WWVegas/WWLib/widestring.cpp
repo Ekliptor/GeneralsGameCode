@@ -232,6 +232,37 @@ WideStringClass::Free_String ()
 //
 //	Format
 //
+#ifndef _WIN32
+static void Translate_Win32_Wide_Format(const WCHAR *in, WCHAR *out, size_t outCap)
+{
+	size_t o = 0;
+	for (const WCHAR *p = in; *p && o + 4 < outCap; ) {
+		WCHAR c = *p++;
+		if (c != L'%' || !*p) { out[o++] = c; continue; }
+		out[o++] = L'%';
+		while (*p && (*p == L'-' || *p == L'+' || *p == L' ' || *p == L'#' || *p == L'0'
+			|| *p == L'.' || *p == L'*' || (*p >= L'0' && *p <= L'9'))
+			&& o + 4 < outCap) {
+			out[o++] = *p++;
+		}
+		if (!*p) break;
+		WCHAR spec = *p++;
+		if (spec == L'%') {
+			out[o++] = L'%';
+		} else if (spec == L'h' && (*p == L's' || *p == L'S')) {
+			out[o++] = L's';
+			++p;
+		} else if (spec == L's') {
+			out[o++] = L'l';
+			out[o++] = L's';
+		} else {
+			out[o++] = spec;
+		}
+	}
+	out[o] = 0;
+}
+#endif
+
 ///////////////////////////////////////////////////////////////////
 int __cdecl
 WideStringClass::Format_Args (const WCHAR *format, va_list arg_list )
@@ -248,7 +279,13 @@ WideStringClass::Format_Args (const WCHAR *format, va_list arg_list )
 	//
 	//	Format the string
 	//
+#ifndef _WIN32
+	WCHAR fixed_format[512] = { 0 };
+	Translate_Win32_Wide_Format(format, fixed_format, 512);
+	int retval = vswprintf (temp_buffer, 512, fixed_format, arg_list);
+#else
 	int retval = vswprintf (temp_buffer, 512, format, arg_list);
+#endif
 
 	//
 	//	Copy the string into our buffer
@@ -282,7 +319,13 @@ WideStringClass::Format (const WCHAR *format, ...)
 	//
 	//	Format the string
 	//
+#ifndef _WIN32
+	WCHAR fixed_format[512] = { 0 };
+	Translate_Win32_Wide_Format(format, fixed_format, 512);
+	int retval = vswprintf (temp_buffer, 512, fixed_format, arg_list);
+#else
 	int retval = vswprintf (temp_buffer, 512, format, arg_list);
+#endif
 
 	//
 	//	Copy the string into our buffer

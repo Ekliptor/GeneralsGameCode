@@ -27,15 +27,19 @@
 #include <winerror.h>
 #else
 
+#include <cstdint>
 #include <Utility/string_compat.h>   // LPCSTR / LPSTR
 
-typedef long HRESULT;
+#ifndef _HRESULT_DEFINED
+#define _HRESULT_DEFINED
+typedef int32_t HRESULT;
+#endif
 
 #ifndef S_OK
-#define S_OK ((HRESULT)0L)
+#define S_OK ((HRESULT)0)
 #endif
 #ifndef E_FAIL
-#define E_FAIL ((HRESULT)0x80004005L)
+#define E_FAIL ((HRESULT)(uint32_t)0x80004005u)
 #endif
 #ifndef SEVERITY_ERROR
 #define SEVERITY_ERROR 1
@@ -45,9 +49,9 @@ typedef long HRESULT;
 #endif
 #ifndef MAKE_HRESULT
 #define MAKE_HRESULT(sev, fac, code) \
-    ((HRESULT)(((unsigned long)(sev) << 31) | \
-               ((unsigned long)(fac) << 16) | \
-               ((unsigned long)(code))))
+    ((HRESULT)(((uint32_t)(sev) << 31) | \
+               ((uint32_t)(fac) << 16) | \
+               ((uint32_t)(code))))
 #endif
 
 #endif // _WIN32

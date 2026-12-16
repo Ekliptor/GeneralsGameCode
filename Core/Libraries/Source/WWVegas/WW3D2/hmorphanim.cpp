@@ -430,7 +430,7 @@ bool HMorphAnimClass::Import(const char *hierarchy_name, TextFileClass &text_des
 			//
 			// Allocate the pivot channel list
 			//
-			PivotChannel = W3DNEWARRAY uint32[NumNodes];
+			PivotChannel = W3DNEWARRAY uint32_t[NumNodes];
 			Resolve_Pivot_Channels ();
 		}
 
@@ -520,10 +520,10 @@ int HMorphAnimClass::Create_New_Morph(const int channels, HAnimClass *anim[])
 
 	// Create a timecodekey array for each channel and initialize the pivot channels
 	MorphKeyData = W3DNEWARRAY TimeCodedMorphKeysClass[ChannelCount];
-	PivotChannel = W3DNEWARRAY uint32[NumNodes];
+	PivotChannel = W3DNEWARRAY uint32_t[NumNodes];
 
 	// Resolve the pivots so that they correspond to the proper morphing channels
-	memset(PivotChannel,0,NumNodes * sizeof(uint32));
+	memset(PivotChannel,0,NumNodes * sizeof(uint32_t));
 	Resolve_Pivot_Channels();
 
 	// Signal successful process
@@ -562,8 +562,8 @@ int HMorphAnimClass::Load_W3D(ChunkLoadClass & cload)
 
 	PoseData = W3DNEWARRAY HAnimClass * [ChannelCount];
 	MorphKeyData = W3DNEWARRAY TimeCodedMorphKeysClass[ChannelCount];
-	PivotChannel = W3DNEWARRAY uint32[NumNodes];
-	memset(PivotChannel,0,NumNodes * sizeof(uint32));
+	PivotChannel = W3DNEWARRAY uint32_t[NumNodes];
+	memset(PivotChannel,0,NumNodes * sizeof(uint32_t));
 
 	// read in the rest of the chunks
 	int cur_channel = 0;
@@ -575,7 +575,7 @@ int HMorphAnimClass::Load_W3D(ChunkLoadClass & cload)
 			break;
 
 		case W3D_CHUNK_MORPHANIM_PIVOTCHANNELDATA:
-			cload.Read(PivotChannel,cload.Cur_Chunk_Length());
+			cload.Read(PivotChannel, std::min<uint32>(cload.Cur_Chunk_Length(), static_cast<uint32>(NumNodes) * sizeof(uint32_t)));
 			break;
 		};
 		cload.Close_Chunk();
@@ -638,7 +638,7 @@ int HMorphAnimClass::Save_W3D(ChunkSaveClass & csave)
 
 	// write out the pivot attachments
 	csave.Begin_Chunk(W3D_CHUNK_MORPHANIM_PIVOTCHANNELDATA);
-	csave.Write(PivotChannel,NumNodes * sizeof(uint32));
+	csave.Write(PivotChannel,NumNodes * sizeof(uint32_t));
 	csave.End_Chunk();
 
 	csave.End_Chunk();

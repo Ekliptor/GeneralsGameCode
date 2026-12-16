@@ -122,13 +122,18 @@ inline size_t readBytes(UnsignedByte *dest, size_t destLen, NetPacketBuf src)
 
 inline size_t readStringWithoutNull(UnicodeString &str, size_t maxStrLen, NetPacketBuf src)
 {
-	const size_t strLen = std::min(src.size() / sizeof(WideChar), maxStrLen);
-	const size_t cpyLen = strLen * sizeof(WideChar);
+	const size_t strLen = std::min(src.size() / sizeof(uint16_t), maxStrLen);
+	const size_t cpyLen = strLen * sizeof(uint16_t);
 
 	if (strLen > 0)
 	{
-		WideChar *strBuf = str.getBufferForRead(strLen);
-		memcpy(strBuf, src.data(), cpyLen);
+		WideChar *strBuf = str.getBufferForRead(static_cast<Int>(strLen));
+		for (size_t i = 0; i < strLen; ++i)
+		{
+			uint16_t ch = 0;
+			memcpy(&ch, src.data() + i * sizeof(uint16_t), sizeof(uint16_t));
+			strBuf[i] = static_cast<WideChar>(ch);
+		}
 		strBuf[strLen] = 0;
 	}
 	return cpyLen;

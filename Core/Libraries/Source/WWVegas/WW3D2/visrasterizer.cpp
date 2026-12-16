@@ -427,12 +427,12 @@ void IDBufferClass::Allocate_Buffers()
 void IDBufferClass::Clear()
 {
 	if ((ResWidth > 0) && (ResHeight > 0)) {
-		int byte_count = ResWidth * ResWidth * sizeof(uint32);
+		const size_t count = static_cast<size_t>(ResWidth) * static_cast<size_t>(ResHeight);
 
 		WWASSERT(IDBuffer != nullptr);
 		WWASSERT(ZBuffer != nullptr);
-		memset(IDBuffer,0,byte_count);
-		memset(ZBuffer,0,byte_count);
+		memset(IDBuffer, 0, count * sizeof(*IDBuffer));
+		memset(ZBuffer, 0, count * sizeof(*ZBuffer));
 	}
 }
 

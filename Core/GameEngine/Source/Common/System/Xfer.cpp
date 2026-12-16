@@ -209,9 +209,19 @@ void Xfer::xferMarkerLabel( AsciiString asciiStringData )
 // ------------------------------------------------------------------------------------------------
 void Xfer::xferUnicodeString( UnicodeString *unicodeStringData )
 {
-
+#ifdef _WIN32
 	xferImplementation( (void *)unicodeStringData->str(), sizeof( WideChar ) * unicodeStringData->getLength() );
-
+#else
+	const Int len = unicodeStringData->getLength();
+	if (len > 0)
+	{
+		std::vector<uint16_t> u16(static_cast<size_t>(len));
+		const WideChar* src = unicodeStringData->str();
+		for (Int i = 0; i < len; ++i)
+			u16[static_cast<size_t>(i)] = static_cast<uint16_t>(src[i]);
+		xferImplementation(u16.data(), static_cast<Int>(sizeof(uint16_t) * len));
+	}
+#endif
 }
 
 // ------------------------------------------------------------------------------------------------

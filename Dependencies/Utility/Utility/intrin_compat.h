@@ -78,7 +78,7 @@ static inline uint32_t _lrotl(uint32_t value, int shift)
     return __builtin_rotateleft32(value, shift);
 #else
     shift &= 31;
-    return ((value << shift) | (value >> (32 - shift)));
+    return ((value << shift) | (value >> ((-shift) & 31)));
 #endif
 }
 #endif
@@ -98,6 +98,14 @@ static inline uint64_t _rdtsc()
     return __builtin_readcyclecounter();
 #elif defined(__has_builtin) && __has_builtin(__builtin_ia32_rdtsc)
     return __builtin_ia32_rdtsc();
+#elif defined(__aarch64__)
+    uint64_t val = 0;
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(val));
+    return val;
+#elif defined(__x86_64__) || defined(__i386__)
+    uint32_t lo = 0, hi = 0;
+    __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+    return (static_cast<uint64_t>(hi) << 32) | lo;
 #else
 #error "No implementation for _rdtsc"
 #endif

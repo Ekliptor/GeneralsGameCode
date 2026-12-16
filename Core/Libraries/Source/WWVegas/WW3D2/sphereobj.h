@@ -111,8 +111,8 @@ public:
 
 struct W3dSphereStruct
 {
-	uint32				Version;							// file format version
-	uint32				Attributes;						// sphere attributes (above #define's)
+	uint32_t			Version;							// file format version
+	uint32_t			Attributes;						// sphere attributes (above #define's)
 	char					Name[2*W3D_NAME_LEN];		// name is in the form <containername>.<spherename>
 
 	W3dVectorStruct	Center;							// center of the sphere
