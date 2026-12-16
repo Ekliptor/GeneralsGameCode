@@ -9,6 +9,7 @@
 */
 
 #include "MeshDirectRender.h"
+#include "BGFXDevice/Common/BgfxBackend.h"
 
 #include "mesh.h"
 #include "meshmdl.h"
@@ -198,6 +199,11 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 	IRenderBackend* b = RenderBackendRuntime::Get_Active();
 	if (b == nullptr)
 		return kDirectSubmit_NoBackend;
+	static bool s_hookRegistered = false;
+	if (!s_hookRegistered) {
+		BgfxBackend::Set_Frame_End_Diagnostic_Hook(&Phase_D13c_Mesh_Frame_End);
+		s_hookRegistered = true;
+	}
 	b->Set_Source_Tag(IRenderBackend::kSrcMeshDirect);
 
 	MeshModelClass* model = mesh.Peek_Model();

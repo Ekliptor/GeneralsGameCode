@@ -242,14 +242,14 @@ private:
 
 		Vector3				AttenuationSphereColor;
 
-		uint32				DefinitionID;
+		uint32_t				DefinitionID;
 		StringClass			DefinitionName;
 	};
 
 	///////////////////////////////////////////////////////////
 	//	Private member data
 	///////////////////////////////////////////////////////////
-	uint32								Version;
+	uint32_t							Version;
 	StringClass							Name;
 	SoundSettingsStruct				Settings;
 	SoundRenderObjClass::FLAGS		Flags;

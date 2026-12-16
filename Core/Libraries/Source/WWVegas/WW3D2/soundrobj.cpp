@@ -576,6 +576,7 @@ SoundRenderObjDefClass::Create_Sound () const
 		real_filename = getFileName (Settings.Filename.str());
 	}
 
+#ifdef RTS_AUDIO_MILES
 	//
 	//	Should we create a 2D or 3D sound?
 	//
@@ -605,6 +606,7 @@ SoundRenderObjDefClass::Create_Sound () const
 			((Sound3DClass *)new_sound)->Set_Max_Vol_Radius (Settings.MaxVolRadius);
 		}
 	}
+#endif
 
 	return new_sound;
 }

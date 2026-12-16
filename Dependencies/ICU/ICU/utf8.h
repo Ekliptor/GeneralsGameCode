@@ -61,6 +61,12 @@ size_t Utf8_To_Wide(unichar* dest, size_t destLen, const char* src, size_t srcLe
 size_t Wide_To_Utf8_Len(const wchar_t* src, size_t srcLen);
 size_t Wide_To_Utf8(char* dest, size_t destLen, const wchar_t* src, size_t srcLen);
 size_t Utf8_To_Wide(wchar_t* dest, size_t destLen, const char* src, size_t srcLen);
+#ifdef __cplusplus
+inline size_t Utf8_To_Wide(decltype(nullptr), size_t destLen, const char* src, size_t srcLen)
+{
+	return Utf8_To_Wide(static_cast<unichar*>(nullptr), destLen, src, srcLen);
+}
+#endif
 #endif
 
 // Returns the largest length not greater than maxLen at which the srcLen bytes of the UTF-8 string

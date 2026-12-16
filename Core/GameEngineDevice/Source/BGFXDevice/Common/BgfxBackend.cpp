@@ -27,7 +27,6 @@
 void* s_cached_nwh = nullptr;
 #endif
 #include "WW3D2/RenderBackendRuntime.h"
-#include "WW3D2/MeshDirectRender.h"
 #include "vector4.h"
 
 #include <bgfx/bgfx.h>
@@ -331,6 +330,13 @@ void BgfxBackend::Begin_Scene()
 	}
 }
 
+static BgfxBackend::FrameEndDiagnosticHook s_frameEndDiagnosticHook = nullptr;
+
+void BgfxBackend::Set_Frame_End_Diagnostic_Hook(FrameEndDiagnosticHook hook)
+{
+	s_frameEndDiagnosticHook = hook;
+}
+
 void BgfxBackend::End_Scene(bool flip)
 {
 #if defined(__APPLE__)
@@ -364,7 +370,9 @@ void BgfxBackend::End_Scene(bool flip)
 				m_phaseD13cSourceCalls[kSrcExtraBlend], m_phaseD13cSourceTris[kSrcExtraBlend],
 				m_phaseD13cSourceCalls[kSrcUnknown],    m_phaseD13cSourceTris[kSrcUnknown]);
 		}
-		WW3D2::Phase_D13c_Mesh_Frame_End(f);
+		if (s_frameEndDiagnosticHook) {
+			s_frameEndDiagnosticHook(f);
+		}
 		m_phaseD13cFrameDrawCalls = 0;
 		m_phaseD13cFrameTris      = 0;
 		for (unsigned i = 0; i < kPhaseD13cSrcCount; ++i) {

@@ -6,9 +6,11 @@ if(RTS_BUILD_ZEROHOUR)
     target_link_libraries(z_googletest PRIVATE
         corei_googletest
         z_gameenginedevice
-        z_wwaudio
         zi_always
     )
+    if(RTS_AUDIO_LOWER STREQUAL "miles")
+        target_link_libraries(z_googletest PRIVATE z_wwaudio)
+    endif()
     add_test(NAME z_googletest COMMAND z_googletest)
 endif()
 
@@ -17,8 +19,10 @@ if(RTS_BUILD_GENERALS)
     target_link_libraries(g_googletest PRIVATE
         corei_googletest
         g_gameenginedevice
-        g_wwaudio
         gi_always
     )
+    if(RTS_AUDIO_LOWER STREQUAL "miles")
+        target_link_libraries(g_googletest PRIVATE g_wwaudio)
+    endif()
     add_test(NAME g_googletest COMMAND g_googletest)
 endif()

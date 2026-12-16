@@ -16,7 +16,11 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "osdep.h"
+#endif
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -28,8 +32,13 @@
 #include "GameClient/ClientInstance.h"
 
 // The game engine libraries expect the executable to define these.
+#ifdef _WIN32
 HINSTANCE ApplicationHInstance = nullptr;
 HWND ApplicationHWnd = nullptr;
+#endif
+class Win32Mouse;
+Win32Mouse *TheWin32Mouse = nullptr;
+DWORD TheMessageTime = 0;
 const char *gAppPrefix = "GoogleTest_";
 const Char *g_strFile = "data\\Generals.str";
 const Char *g_csfFile = "data\\%s\\Generals.csf";
@@ -92,8 +101,10 @@ int main(int argc, char **argv)
 	return runTests(argc, argv);
 }
 
+#ifdef _WIN32
 // The engine refers to WinMain when it dumps exception info, so the executable must define it.
 Int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, Int nCmdShow)
 {
 	return runTests(__argc, __argv);
 }
+#endif

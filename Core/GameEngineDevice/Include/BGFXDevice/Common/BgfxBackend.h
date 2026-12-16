@@ -101,6 +101,11 @@ public:
 		m_terrainCloudParams[3] = 0.0f;
 	}
 
+	// Optional frame-end diagnostic callback registered by WW3D2 (MeshDirectRender)
+	// so corei_bgfx stays decoupled from higher WW3D2 libraries for standalone tests.
+	using FrameEndDiagnosticHook = void (*)(unsigned frameIndex);
+	static void Set_Frame_End_Diagnostic_Hook(FrameEndDiagnosticHook hook);
+
 	// Smoke-test entry points from Phase 5e/5f. Each lazy-initializes its own
 	// program/layout/textures, submits one primitive at a hardcoded NDC
 	// quadrant, and releases resources in Shutdown(). Not part of

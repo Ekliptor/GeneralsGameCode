@@ -63,7 +63,7 @@ enum
 //-------------------------------------------------------------------------------------------------
 /** Status return codes for the INI reader */
 //-------------------------------------------------------------------------------------------------
-enum
+enum INIErrorCode
 {
 	// we map all of these to the same "real" error code, because
 	// we generally don't care why it failed; but since the code distinguishes,
