@@ -107,9 +107,9 @@ if(RTS_BUILD_GENERALS)
     add_subdirectory(Generals)
 endif()
 
-# Standalone tests (gated per-test by backend selector and RTS_BUILD_CORE_EXTRAS).
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
-    add_subdirectory(tests)
+# Standalone BGFX tests (gated per-test by backend selector and RTS_BUILD_CORE_EXTRAS).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests_bgfx/CMakeLists.txt")
+    add_subdirectory(tests_bgfx)
 endif()
 
 feature_summary(WHAT ENABLED_FEATURES DESCRIPTION "Enabled features:")

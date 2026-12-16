@@ -20,7 +20,7 @@ on:
     paths:
       - 'Core/**'
       - 'cmake/**'
-      - 'tests/**'
+      - 'tests_bgfx/**'
       - 'CMakeLists.txt'
       - '.github/workflows/build-macos-bgfx.yml'
   pull_request:
@@ -28,7 +28,7 @@ on:
     paths:
       - 'Core/**'
       - 'cmake/**'
-      - 'tests/**'
+      - 'tests_bgfx/**'
       - 'CMakeLists.txt'
       - '.github/workflows/build-macos-bgfx.yml'
   workflow_dispatch:
@@ -64,13 +64,13 @@ jobs:
 
       - name: Build bgfx test suite
         run: |
-          TARGETS=$(ls build_bgfx/tests | grep -E '^tst_bgfx_')
+          TARGETS=$(ls build_bgfx/tests_bgfx | grep -E '^tst_bgfx_')
           for t in $TARGETS; do cmake --build build_bgfx --target "$t" -j; done
 
       - name: Run bgfx tests
         run: |
           PASS=0; FAIL=0
-          for t in build_bgfx/tests/tst_bgfx_*/tst_bgfx_*; do
+          for t in build_bgfx/tests_bgfx/tst_bgfx_*/tst_bgfx_*; do
             [ -x "$t" ] || continue
             name=$(basename "$t")
             if "$t" 2>&1 | tail -1 | grep -q PASSED; then
