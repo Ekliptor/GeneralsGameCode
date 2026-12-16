@@ -115,7 +115,7 @@ static void drawFramerateBar();
 
 #ifndef RTS_RENDERER_DX8
 #include "BGFXDevice/Common/BgfxTextureCache.h"
-#include "Common/File.h"
+#include "Common/file.h"
 #include "Common/Registry.h"
 #include <cstdio>
 #include <cstring>
@@ -3358,6 +3358,32 @@ void W3DDisplay::toggleMovieCapture()
 
 void W3DDisplay::takeScreenShot(ScreenshotFormat format, Int jpegQuality)
 {
+#ifndef RTS_RENDERER_DX8
+	if (IRenderBackend* backend = RenderBackendRuntime::Get_Active())
+	{
+		static constexpr const char* const kExtensions[] = { "jpg", "png" };
+		const char* ext = (format >= 0 && format < SCREENSHOT_FORMAT_COUNT) ? kExtensions[format] : "png";
+		SYSTEMTIME st;
+		GetLocalTime(&st);
+		char leafname[_MAX_FNAME];
+		std::snprintf(leafname, ARRAY_SIZE(leafname),
+		              "sshot_%04d%02d%02d_%02d%02d%02d_%03d.%s",
+		              st.wYear, st.wMonth, st.wDay,
+		              st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, ext);
+		char pathname[_MAX_PATH];
+		strlcpy(pathname, TheGlobalData->getPath_UserData().str(), ARRAY_SIZE(pathname));
+		strlcat(pathname, "Screenshots/", ARRAY_SIZE(pathname));
+		CreateDirectory(pathname, nullptr);
+		strlcat(pathname, leafname, ARRAY_SIZE(pathname));
+		if (backend->Request_Back_Buffer_Screenshot(pathname) && TheInGameUI && TheGameText)
+		{
+			UnicodeString ufileName;
+			ufileName.translate(leafname);
+			TheInGameUI->message(TheGameText->fetch("GUI:ScreenCapture"), ufileName.str());
+		}
+		return;
+	}
+#endif
 	W3D_TakeCompressedScreenshot(format, jpegQuality);
 }
 

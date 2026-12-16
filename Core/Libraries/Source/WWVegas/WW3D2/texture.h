@@ -209,7 +209,8 @@ public:
 	// bgfx branch after BgfxTextureCache::Get_Or_Load_File. Kept public
 	// (rather than protected + friend) so the bgfx-mode stubs can live in
 	// texture.cpp as normal non-member-of-friend code.
-	void Set_Bgfx_Handle(uintptr_t h) { BgfxTexture = h; }
+	void Set_Bgfx_Handle(uintptr_t h) { BgfxTexture = h; BgfxOwnsHandle = true; }
+	void Set_Bgfx_Handle_Alias(uintptr_t h) { BgfxTexture = h; BgfxOwnsHandle = false; }
 
 	// Phase 5h.29 — render-target companion handle. BgfxTexture holds the
 	// *sampler* handle (what Set_Texture binds); BgfxRenderTarget holds the
@@ -256,6 +257,7 @@ private:
 	// Declared here rather than only in bgfx builds so the class layout is
 	// stable between DX8 and bgfx configurations.
 	uintptr_t BgfxTexture = 0;
+	bool BgfxOwnsHandle = true;
 
 	// Phase 5h.29 — opaque bgfx render-target handle (Create_Render_Target)
 	// for textures marked rendertarget=true. Separate from BgfxTexture so

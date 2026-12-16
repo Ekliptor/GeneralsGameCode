@@ -138,7 +138,15 @@ const char* const kFallbackFonts[] = {
 #elif defined(__linux__)
 	"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 	"/usr/share/fonts/TTF/DejaVuSans.ttf",
+	"/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+	"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+	"/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+	"/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
 	"/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+	"/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+	"/usr/share/fonts/noto/NotoSans-Regular.ttf",
+	"/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+	"/usr/share/fonts/truetype/freefont/FreeSans.ttf",
 #else
 	"C:/Windows/Fonts/arial.ttf",
 	"C:/Windows/Fonts/segoeui.ttf",
@@ -154,7 +162,15 @@ const char* const kFallbackFontsBold[] = {
 #elif defined(__linux__)
 	"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
 	"/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+	"/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
+	"/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+	"/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
+	"/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf",
 	"/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
+	"/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+	"/usr/share/fonts/noto/NotoSans-Bold.ttf",
+	"/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
+	"/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
 #else
 	"C:/Windows/Fonts/arialbd.ttf",
 #endif
@@ -190,6 +206,47 @@ std::shared_ptr<TTFBlob> loadTTF(const char* familyName, bool bold)
 			cache.emplace(key, blob);
 			return blob;
 		}
+	}
+#if defined(__linux__)
+	// Last-resort Linux fallback via fontconfig's fc-match when distro paths differ.
+	{
+		const std::string cacheKey = bold ? "fc-match:sans:bold" : "fc-match:sans";
+		auto& cache = blobCache();
+		auto it = cache.find(cacheKey);
+		if (it != cache.end()) return it->second;
+		const char* cmd = bold ? "fc-match -f '%{file}' 'sans-serif:bold' 2>/dev/null"
+		                       : "fc-match -f '%{file}' 'sans-serif' 2>/dev/null";
+		FILE* pipe = popen(cmd, "r");
+		if (pipe) {
+			char pathBuf[512] = {};
+			if (std::fgets(pathBuf, sizeof(pathBuf), pipe)) {
+				size_t n = std::strlen(pathBuf);
+				while (n > 0 && (pathBuf[n - 1] == '\n' || pathBuf[n - 1] == '\r'))
+					pathBuf[--n] = '\0';
+				if (n > 0) {
+					auto bytes = slurpFile(pathBuf);
+					if (!bytes.empty()) {
+						auto blob = std::make_shared<TTFBlob>();
+						blob->bytes = std::move(bytes);
+						if (stbtt_InitFont(&blob->info, blob->bytes.data(),
+						                   stbtt_GetFontOffsetForIndex(blob->bytes.data(), 0))) {
+							blob->ok = true;
+							cache.emplace(cacheKey, blob);
+							pclose(pipe);
+							return blob;
+						}
+					}
+				}
+			}
+			pclose(pipe);
+		}
+		cache.emplace(cacheKey, nullptr);
+	}
+#endif
+	static bool s_warnedNoFont = false;
+	if (!s_warnedNoFont) {
+		s_warnedNoFont = true;
+		std::fprintf(stderr, "[render2dsentence_bgfx] Warning: no system TTF fallback font found; UI text will not render\n");
 	}
 	return nullptr;
 }
@@ -434,7 +491,7 @@ bool rasterizeGlyph(FontImpl* f, uint32_t codepoint, GlyphInfo& out)
 		f->penY += f->rowH + static_cast<int>(kAtlasPadding);
 		f->rowH = 0;
 	}
-	if (f->penY + dh > static_cast<int>(f->atlasH)) {
+	if (f->penX + dw > static_cast<int>(f->atlasW) || f->penY + dh > static_cast<int>(f->atlasH)) {
 		f->atlasFull = true;
 		out.missing = true;
 		return false;
@@ -571,6 +628,10 @@ bool FontCharsClass::Initialize_GDI_Font(const char* font_name, int point_size, 
 	//
 	// Cap total boost at 1.8× so long labels (e.g. "USA Super Weapon
 	// General") remain inside their dropdown column width.
+	// Preserve the unboosted requested point_size in FontCharsClass::PointSize
+	// so FontCharsClass::Is_Font() cache lookups hit instead of allocating a
+	// fresh FontCharsClass + 16 MiB atlas on every lookup under HiDPI.
+	const int requested_point_size = point_size;
 	const float hidpiScale = currentFontRasterScale();
 	if (hidpiScale >= 1.5f && point_size > 0 && point_size < 14) {
 		const float density = std::min((hidpiScale - 1.0f) * 0.7f, 0.8f);          // 0.0 .. 0.8
@@ -586,7 +647,7 @@ bool FontCharsClass::Initialize_GDI_Font(const char* font_name, int point_size, 
 		boost = std::min(boost, cap);
 		point_size = static_cast<int>(point_size * boost + 0.5f);
 	}
-	PointSize = point_size;
+	PointSize = requested_point_size;
 	IsBold = is_bold;
 
 	FontImpl* f = getImpl(this);
@@ -733,6 +794,7 @@ void Render2DSentenceClass::Set_Font(FontCharsClass* font)
 	} else {
 		impl->renderer->Set_Texture(atlas);
 	}
+	*(impl->renderer->Get_Shader()) = Shader;
 	impl->boundFont = Font;
 }
 

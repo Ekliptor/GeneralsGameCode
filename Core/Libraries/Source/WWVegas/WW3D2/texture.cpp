@@ -146,26 +146,21 @@ TextureBaseClass::~TextureBaseClass()
 	}
 	else if (BgfxTexture != 0)
 	{
-		// Phase 5h.33 — two flavors of non-RT bgfx textures reach the dtor:
-		//   * cache-owned  — loaded via BgfxTextureCache::Get_Or_Load_File
-		//                    during TextureClass::Init; identified by a
-		//                    non-empty full path. Decrement the cache's
-		//                    refcount; the backing texture is destroyed
-		//                    only when the last TextureClass referencing
-		//                    the path goes away.
-		//   * procedural   — allocated by Create_Texture_RGBA8 in the
-		//                    surface ctor (5h.32) or the width/height ctor
-		//                    (5h.28). Identified by an empty full path.
-		//                    Destroy unconditionally — nobody else holds
-		//                    this handle.
-		const StringClass& path = Get_Full_Path();
-		if (!path.Is_Empty())
+		if (BgfxOwnsHandle)
 		{
-			BgfxTextureCache::Release(path.str());
-		}
-		else if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
-		{
-			b->Destroy_Texture(BgfxTexture);
+			// Phase 5h.33 — two flavors of owned non-RT bgfx textures reach the dtor:
+			//   * cache-owned  — file-loaded (!IsProcedural) via BgfxTextureCache
+			//   * procedural   — allocated directly via Create_Texture_RGBA8 (even if
+			//                    the caller later assigned a Name via Set_Texture_Name)
+			const StringClass& path = Get_Full_Path();
+			if (!IsProcedural && !path.Is_Empty())
+			{
+				BgfxTextureCache::Release(path.str());
+			}
+			else if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
+			{
+				b->Destroy_Texture(BgfxTexture);
+			}
 		}
 		BgfxTexture = 0;
 	}
@@ -620,6 +615,9 @@ TextureClass::TextureClass
 	IsProcedural=true;
 	Initialized=true;
 	IsReducible=false;
+	// Surface-backed bgfx textures are created with mipmap=false (1 level);
+	// ensure the filter never requests mip sampling past mip 0.
+	Filter.Set_Mip_Mapping(TextureFilterClass::FILTER_TYPE_NONE);
 
 	// Phase 5h.32 — take on the surface's dimensions + back it with a real
 	// bgfx texture handle, then tie the surface to that handle so any

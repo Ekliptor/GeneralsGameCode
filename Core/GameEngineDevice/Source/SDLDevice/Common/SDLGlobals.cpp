@@ -19,6 +19,7 @@
 #include "SDLDevice/Common/SDLGlobals.h"
 
 #include <SDL3/SDL.h>
+#include <cstdint>
 
 namespace SDLDevice
 {
@@ -34,12 +35,41 @@ namespace SDLDevice
 #elif defined(__APPLE__)
 		return SDL_GetPointerProperty(props, SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr);
 #elif defined(__linux__)
-		void *wl = SDL_GetPointerProperty(props, "SDL.window.wayland.surface", nullptr);
+		void *wl = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr);
 		if (wl)
 			return wl;
-		return SDL_GetPointerProperty(props, "SDL.window.x11.window", nullptr);
+		// SDL3 stores X11 Window (XID) as a number property, not a pointer property.
+		Sint64 xwin = SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+		return xwin ? reinterpret_cast<void *>(static_cast<uintptr_t>(xwin)) : nullptr;
 #else
 		return nullptr;
+#endif
+	}
+
+	void *getNativeDisplayHandle()
+	{
+		if (!TheSDLWindow)
+			return nullptr;
+#if defined(__linux__)
+		SDL_PropertiesID props = SDL_GetWindowProperties(TheSDLWindow);
+		void *wld = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr);
+		if (wld)
+			return wld;
+		return SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
+#else
+		return nullptr;
+#endif
+	}
+
+	bool isWayland()
+	{
+		if (!TheSDLWindow)
+			return false;
+#if defined(__linux__)
+		SDL_PropertiesID props = SDL_GetWindowProperties(TheSDLWindow);
+		return SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr) != nullptr;
+#else
+		return false;
 #endif
 	}
 

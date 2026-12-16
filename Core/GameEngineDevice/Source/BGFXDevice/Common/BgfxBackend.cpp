@@ -24,21 +24,24 @@
 // Cached NSWindow handle so End_Scene can re-probe the layer at render
 // time without threading it through IRenderBackend. Non-null between
 // Init and Shutdown.
-void* s_cached_nwh = nullptr;
+static void* s_cached_nwh = nullptr;
+#elif defined(__linux__) && defined(RTS_PLATFORM_SDL)
+#include "SDLDevice/Common/SDLGlobals.h"
 #endif
 #include "WW3D2/RenderBackendRuntime.h"
 #include "vector4.h"
 
 #include <bgfx/bgfx.h>
 // The shader-compile pipeline (see ../CMakeLists.txt) only emits the profiles
-// bgfxToolUtils.cmake selects for this platform — metal/glsl/essl on macOS.
-// bgfx's default platform table still lists SPIRV (Vulkan/MoltenVK) and WGSL
-// as runtime-supported on macOS, so BGFX_EMBEDDED_SHADER would reference
-// array symbols we never generate. Force them off so the macro falls back to
-// the empty no-op form. At runtime bgfx auto-detects Metal here, which we do
-// compile.
+// bgfxToolUtils.cmake selects for this platform — metal/glsl/essl on macOS,
+// glsl/essl on Linux. Disable SPIRV, WGSL, and (on non-Windows) DXBC/DXIL so
+// BGFX_EMBEDDED_SHADER only references headers we actually generate.
 #define BGFX_PLATFORM_SUPPORTS_SPIRV 0
 #define BGFX_PLATFORM_SUPPORTS_WGSL  0
+#if !defined(_WIN32)
+#define BGFX_PLATFORM_SUPPORTS_DXBC  0
+#define BGFX_PLATFORM_SUPPORTS_DXIL  0
+#endif
 #include <bgfx/embedded_shader.h>
 #include <bgfx/platform.h>
 #include <cmath>
@@ -51,55 +54,59 @@ void* s_cached_nwh = nullptr;
 // pair, each declaring a byte array named `<shader>_<profile_ext>` (e.g.
 // `vs_triangle_mtl`, `fs_triangle_glsl`). BGFX_EMBEDDED_SHADER picks the
 // array matching the runtime renderer type. The set of profiles compiled is
-// platform-driven by bgfxToolUtils.cmake — on macOS: metal, glsl, essl.
+// platform-driven by bgfxToolUtils.cmake — on macOS: metal, glsl, essl;
+// on Linux: glsl, essl.
+#if defined(__APPLE__)
 #include <vs_triangle/metal/vs_triangle.sc.bin.h>
+#include <fs_triangle/metal/fs_triangle.sc.bin.h>
+#include <vs_solid/metal/vs_solid.sc.bin.h>
+#include <fs_solid/metal/fs_solid.sc.bin.h>
+#include <vs_vcolor/metal/vs_vcolor.sc.bin.h>
+#include <fs_vcolor/metal/fs_vcolor.sc.bin.h>
+#include <vs_tex_lit/metal/vs_tex_lit.sc.bin.h>
+#include <fs_tex_lit/metal/fs_tex_lit.sc.bin.h>
+#include <vs_tex2/metal/vs_tex2.sc.bin.h>
+#include <fs_tex2/metal/fs_tex2.sc.bin.h>
+#include <vs_tex_mlit/metal/vs_tex_mlit.sc.bin.h>
+#include <fs_tex_mlit/metal/fs_tex_mlit.sc.bin.h>
+#include <vs_terrain/metal/vs_terrain.sc.bin.h>
+#include <fs_terrain/metal/fs_terrain.sc.bin.h>
+#endif
+
 #include <vs_triangle/glsl/vs_triangle.sc.bin.h>
 #include <vs_triangle/essl/vs_triangle.sc.bin.h>
-#include <fs_triangle/metal/fs_triangle.sc.bin.h>
 #include <fs_triangle/glsl/fs_triangle.sc.bin.h>
 #include <fs_triangle/essl/fs_triangle.sc.bin.h>
 
 // Phase 5f uber-shader permutations.
-#include <vs_solid/metal/vs_solid.sc.bin.h>
 #include <vs_solid/glsl/vs_solid.sc.bin.h>
 #include <vs_solid/essl/vs_solid.sc.bin.h>
-#include <fs_solid/metal/fs_solid.sc.bin.h>
 #include <fs_solid/glsl/fs_solid.sc.bin.h>
 #include <fs_solid/essl/fs_solid.sc.bin.h>
-#include <vs_vcolor/metal/vs_vcolor.sc.bin.h>
 #include <vs_vcolor/glsl/vs_vcolor.sc.bin.h>
 #include <vs_vcolor/essl/vs_vcolor.sc.bin.h>
-#include <fs_vcolor/metal/fs_vcolor.sc.bin.h>
 #include <fs_vcolor/glsl/fs_vcolor.sc.bin.h>
 #include <fs_vcolor/essl/fs_vcolor.sc.bin.h>
-#include <vs_tex_lit/metal/vs_tex_lit.sc.bin.h>
 #include <vs_tex_lit/glsl/vs_tex_lit.sc.bin.h>
 #include <vs_tex_lit/essl/vs_tex_lit.sc.bin.h>
-#include <fs_tex_lit/metal/fs_tex_lit.sc.bin.h>
 #include <fs_tex_lit/glsl/fs_tex_lit.sc.bin.h>
 #include <fs_tex_lit/essl/fs_tex_lit.sc.bin.h>
 
 // Phase 5k multi-stage modulate pair.
-#include <vs_tex2/metal/vs_tex2.sc.bin.h>
 #include <vs_tex2/glsl/vs_tex2.sc.bin.h>
 #include <vs_tex2/essl/vs_tex2.sc.bin.h>
-#include <fs_tex2/metal/fs_tex2.sc.bin.h>
 #include <fs_tex2/glsl/fs_tex2.sc.bin.h>
 #include <fs_tex2/essl/fs_tex2.sc.bin.h>
 
 // Phase 5l 4-slot directional-lighting pair.
-#include <vs_tex_mlit/metal/vs_tex_mlit.sc.bin.h>
 #include <vs_tex_mlit/glsl/vs_tex_mlit.sc.bin.h>
 #include <vs_tex_mlit/essl/vs_tex_mlit.sc.bin.h>
-#include <fs_tex_mlit/metal/fs_tex_mlit.sc.bin.h>
 #include <fs_tex_mlit/glsl/fs_tex_mlit.sc.bin.h>
 #include <fs_tex_mlit/essl/fs_tex_mlit.sc.bin.h>
 
 // Phase D5 single-pass terrain (base atlas + alpha-edge mix * vColor).
-#include <vs_terrain/metal/vs_terrain.sc.bin.h>
 #include <vs_terrain/glsl/vs_terrain.sc.bin.h>
 #include <vs_terrain/essl/vs_terrain.sc.bin.h>
-#include <fs_terrain/metal/fs_terrain.sc.bin.h>
 #include <fs_terrain/glsl/fs_terrain.sc.bin.h>
 #include <fs_terrain/essl/fs_terrain.sc.bin.h>
 
@@ -159,7 +166,13 @@ bool BgfxBackend::Init(void* windowHandle, int width, int height, bool windowed)
 	static BgfxScreenshotCallback s_screenshotCallback;
 
 	bgfx::Init init;
+#if defined(__linux__) && !BGFX_PLATFORM_SUPPORTS_SPIRV
+	// Embedded Linux shaders are GLSL/ESSL (SPIR-V disabled); prefer OpenGL so
+	// bgfx doesn't auto-select Vulkan and fail embedded shader lookup.
+	init.type = bgfx::RendererType::OpenGL;
+#else
 	init.type = bgfx::RendererType::Count; // auto-detect
+#endif
 	init.resolution.width = static_cast<uint32_t>(width);
 	init.resolution.height = static_cast<uint32_t>(height);
 	init.resolution.reset = windowed ? BGFX_RESET_NONE : BGFX_RESET_FULLSCREEN;
@@ -167,8 +180,12 @@ bool BgfxBackend::Init(void* windowHandle, int width, int height, bool windowed)
 	init.callback = &s_screenshotCallback;
 #if defined(__APPLE__)
 	init.platformData.ndt = nullptr;
+#elif defined(__linux__) && defined(RTS_PLATFORM_SDL)
+	init.platformData.ndt = SDLDevice::getNativeDisplayHandle();
+	if (SDLDevice::isWayland())
+		init.platformData.type = bgfx::NativeWindowHandleType::Wayland;
 #elif defined(__linux__)
-	init.platformData.ndt = nullptr; // TODO: set X11 Display* or Wayland wl_display*
+	init.platformData.ndt = nullptr;
 #endif
 
 	if (!bgfx::init(init))
@@ -282,6 +299,9 @@ void BgfxBackend::Shutdown()
 
 	bgfx::shutdown();
 	m_initialized = false;
+#if defined(__APPLE__)
+	s_cached_nwh = nullptr;
+#endif
 
 	// Phase 5h.1 — clear the runtime pointer before we vanish so any
 	// production call sites that race with teardown see `nullptr` and
@@ -381,7 +401,9 @@ void BgfxBackend::End_Scene(bool flip)
 		}
 	}
 
-	bgfx::frame(flip);
+	// bgfx::frame takes BGFX_FRAME_* flags (not a bool): passing `true` (1)
+	// was BGFX_FRAME_DEBUG_CAPTURE on every frame.
+	bgfx::frame(flip ? BGFX_FRAME_NONE : BGFX_FRAME_FLUSH);
 }
 
 void BgfxBackend::Clear(bool color, bool depth, const Vector4& clearColor, float z)
@@ -495,9 +517,13 @@ uint32_t AttrMaskFromLayout(const VertexLayoutDesc& d)
 void TranslateLayout(const VertexLayoutDesc& d, bgfx::VertexLayout& out)
 {
 	out.begin();
+	uint16_t cursor = 0;
 	for (uint16_t i = 0; i < d.attrCount; ++i)
 	{
 		const VertexAttributeDesc& a = d.attrs[i];
+		if (a.offset > cursor)
+			out.skip(static_cast<uint8_t>(a.offset - cursor));
+
 		bgfx::Attrib::Enum bgfxAttr = bgfx::Attrib::Position;
 		switch (a.semantic)
 		{
@@ -512,7 +538,11 @@ void TranslateLayout(const VertexLayoutDesc& d, bgfx::VertexLayout& out)
 		const bgfx::AttribType::Enum bgfxType =
 			normalized ? bgfx::AttribType::Uint8 : bgfx::AttribType::Float;
 		out.add(bgfxAttr, a.count, bgfxType, normalized);
+		const uint16_t attrBytes = static_cast<uint16_t>(a.count * (normalized ? 1u : 4u));
+		cursor = static_cast<uint16_t>((a.offset > cursor ? a.offset : cursor) + attrBytes);
 	}
+	if (d.stride > cursor)
+		out.skip(static_cast<uint8_t>(d.stride - cursor));
 	out.end();
 }
 
@@ -594,8 +624,9 @@ void BgfxBackend::DestroyPipelineResources()
 		}
 	}
 	m_renderTargets.clear();
+	m_freeViewIds.clear();
 	m_currentView = 0;
-	m_nextViewId  = 2;            // kView2D = 1 reserved
+	m_nextViewId  = 3;            // kView3D=0, kView2D=1, kView3DPart=2 reserved
 	m_active2D    = false;
 	m_view3DDirty = true;
 	m_view2DDirty = true;
@@ -613,7 +644,10 @@ void BgfxBackend::DestroyPipelineResources()
 	m_ownedTextures.clear();
 	m_textureMipCounts.clear();
 	for (unsigned i = 0; i < kMaxTextureStages; ++i)
+	{
 		m_stageTexture[i] = 0;
+		m_stageSamplerFlags[i] = UINT32_MAX;
+	}
 
 	if (!m_pipelineInit)
 		return;
@@ -794,14 +828,13 @@ uintptr_t BgfxBackend::Create_Texture_RGBA8(const void* pixels,
 
 	const bool hasMips = mipmap;
 
-	// Phase 5h.28 — accept `pixels == nullptr` for procedural textures. Callers
-	// that build their own content (render targets sampled back, CPU-driven
-	// paint buffers) allocate an empty texture here and populate it later via
-	// a future Update_Texture path. bgfx::createTexture2D with NULL memory
-	// yields an uninitialized texture — contents are driver-dependent until
-	// the first write, so never sample without filling.
+	// When `mipmap == true` and `pixels != nullptr`, bgfx::createTexture2D
+	// requires `_mem` to carry the full mip chain down to 1x1 (otherwise it
+	// triggers a BX_ASSERT / buffer over-read). Allocate an empty mipmapped
+	// texture and let Update_Texture_RGBA8 upload mip 0 + generate mips 1..N.
 	const bgfx::Memory* mem = nullptr;
-	if (pixels != nullptr)
+	const bool uploadAfterCreate = (mipmap && pixels != nullptr);
+	if (pixels != nullptr && !uploadAfterCreate)
 	{
 		const uint32_t byteSize = uint32_t(width) * uint32_t(height) * 4u;
 		mem = bgfx::copy(pixels, byteSize);
@@ -817,9 +850,8 @@ uintptr_t BgfxBackend::Create_Texture_RGBA8(const void* pixels,
 	m_ownedTextures.push_back(owned);
 	const uintptr_t result = reinterpret_cast<uintptr_t>(owned);
 
-	// Phase 5h.36 — record mip count. `mipmap==true` lets bgfx generate a full
-	// chain down to 1x1; we don't know the exact level count without a log2
-	// of max(w,h), so compute it. `mipmap==false` → 1 level.
+	// Phase 5h.36 — record mip count. `mipmap==true` allocates a full chain
+	// down to 1x1; `mipmap==false` → 1 level.
 	uint8_t mips = 1;
 	if (mipmap)
 	{
@@ -827,6 +859,9 @@ uintptr_t BgfxBackend::Create_Texture_RGBA8(const void* pixels,
 		while (m > 1) { m >>= 1; ++mips; }
 	}
 	m_textureMipCounts[result] = mips;
+
+	if (uploadAfterCreate)
+		Update_Texture_RGBA8(result, pixels, width, height);
 
 	return result;
 }
@@ -930,27 +965,50 @@ uintptr_t BgfxBackend::Create_Texture_From_Memory(const void* data, uint32_t siz
 		return 0;
 	}
 
+	// Capture image metadata BEFORE transferring ownership to bgfx::makeRef /
+	// bgfx::createTexture2D, which may invoke the release callback (imageFree)
+	// synchronously or on another thread.
+	const uint16_t texW = static_cast<uint16_t>(image->m_width);
+	const uint16_t texH = static_cast<uint16_t>(image->m_height);
+	const bgfx::TextureFormat::Enum texFmt = static_cast<bgfx::TextureFormat::Enum>(image->m_format);
+	const uint8_t parsedMips = static_cast<uint8_t>(image->m_numMips);
+
+	// bgfx::createTexture2D with _hasMips=true requires _mem->size to match the
+	// complete mip chain down to 1x1. For partial-mip DDS files, fall back to
+	// mip 0 only with the exact mip-0 byte size.
+	bool hasMips = (parsedMips > 1);
+	uint32_t uploadSize = image->m_size;
+	if (hasMips)
+	{
+		bgfx::TextureInfo fullInfo;
+		bgfx::calcTextureSize(fullInfo, texW, texH, 1, false, true, 1, texFmt);
+		if (fullInfo.storageSize != image->m_size)
+		{
+			hasMips = false;
+			bgfx::TextureInfo baseInfo;
+			bgfx::calcTextureSize(baseInfo, texW, texH, 1, false, false, 1, texFmt);
+			if (baseInfo.storageSize > 0 && baseInfo.storageSize <= image->m_size)
+				uploadSize = baseInfo.storageSize;
+		}
+	}
+	const uint8_t effectiveMips = hasMips ? parsedMips : uint8_t(1);
+
 	// The mip-chain bytes live at `image->m_data`; bgfx::makeRef keeps the
 	// pointer valid until the release callback frees the ImageContainer.
 	const bgfx::Memory* mem = bgfx::makeRef(
-		image->m_data, image->m_size,
+		image->m_data, uploadSize,
 		[](void*, void* userData) {
 			auto* img = static_cast<bimg::ImageContainer*>(userData);
 			bimg::imageFree(img);
 		},
 		image);
 
-	const bool hasMips = image->m_numMips > 1;
 	uint64_t flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
 	if (!hasMips)
 		flags |= BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_MIP_POINT;
 
 	bgfx::TextureHandle handle = bgfx::createTexture2D(
-		static_cast<uint16_t>(image->m_width),
-		static_cast<uint16_t>(image->m_height),
-		hasMips, 1,
-		static_cast<bgfx::TextureFormat::Enum>(image->m_format),
-		flags, mem);
+		texW, texH, hasMips, 1, texFmt, flags, mem);
 
 	if (!bgfx::isValid(handle))
 	{
@@ -963,8 +1021,8 @@ uintptr_t BgfxBackend::Create_Texture_From_Memory(const void* data, uint32_t siz
 	m_ownedTextures.push_back(owned);
 	const uintptr_t result = reinterpret_cast<uintptr_t>(owned);
 
-	// Phase 5h.36 — bimg tells us the pre-baked mip count (>=1).
-	m_textureMipCounts[result] = static_cast<uint8_t>(image->m_numMips);
+	// Phase 5h.36 — record the active mip count (>=1).
+	m_textureMipCounts[result] = effectiveMips;
 
 	return result;
 }
@@ -987,8 +1045,13 @@ void BgfxBackend::Destroy_Texture(uintptr_t handle)
 	}
 	// Unbind if this was the current texture on any stage.
 	for (unsigned i = 0; i < kMaxTextureStages; ++i)
+	{
 		if (m_stageTexture[i] == handle)
+		{
 			m_stageTexture[i] = 0;
+			m_stageSamplerFlags[i] = UINT32_MAX;
+		}
+	}
 
 	// Phase 5h.36 — drop any mip-count bookkeeping.
 	m_textureMipCounts.erase(handle);
@@ -1068,11 +1131,8 @@ void BgfxBackend::UpdateViewOrder()
 	// submit before the backbuffer views (kView3D=0, kView3DPart=2, kView2D=1)
 	// so that any backbuffer pass sampling an RT reads the freshly rendered
 	// frame. Explicit order: [3, 4, ..., N, kView3D, kView3DPart, kView2D].
-	// kView2D always draws last so it overlays the 3D scene; kView3DPart
-	// goes between kView3D and kView2D so particles draw above terrain/meshes
-	// but below HUD.
-	if (m_renderTargets.empty())
-		return;
+	// Always re-apply even when m_renderTargets becomes empty so stale RT view
+	// IDs are removed and [kView3D, kView3DPart, kView2D] stays enforced.
 	const size_t count = m_renderTargets.size() + 3;   // +kView3D +kView3DPart +kView2D
 	std::vector<bgfx::ViewId> order;
 	order.reserve(count);
@@ -1090,6 +1150,24 @@ uintptr_t BgfxBackend::Create_Render_Target(uint16_t width, uint16_t height, boo
 		return 0;
 	InitPipelineResources();
 
+	uint16_t viewId = 0;
+	bool reusedViewId = false;
+	if (!m_freeViewIds.empty())
+	{
+		viewId = m_freeViewIds.back();
+		m_freeViewIds.pop_back();
+		reusedViewId = true;
+	}
+	else if (m_nextViewId < 256)
+	{
+		viewId = m_nextViewId++;
+	}
+	else
+	{
+		fprintf(stderr, "BgfxBackend::Create_Render_Target: view ID pool exhausted (max 256)\n");
+		return 0;
+	}
+
 	// Color attachment — BGRA8 is the portable swap-chain-compatible format;
 	// using it keeps render-to-texture → sample-to-backbuffer conversion-free.
 	// RT + READ_BACK together isn't universally supported (Metal in
@@ -1098,7 +1176,7 @@ uintptr_t BgfxBackend::Create_Render_Target(uint16_t width, uint16_t height, boo
 	// blit into on demand.
 	const uint64_t colorFlags = BGFX_TEXTURE_RT
 		| BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
-	bgfx::TextureHandle attachments[2];
+	bgfx::TextureHandle attachments[2] = { BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE };
 	uint8_t attachCount = 0;
 	attachments[attachCount++] = bgfx::createTexture2D(
 		width, height, false, 1, bgfx::TextureFormat::BGRA8, colorFlags);
@@ -1111,13 +1189,24 @@ uintptr_t BgfxBackend::Create_Render_Target(uint16_t width, uint16_t height, boo
 
 	bgfx::FrameBufferHandle fb = bgfx::createFrameBuffer(attachCount, attachments, true /* destroyTextures */);
 	if (!bgfx::isValid(fb))
+	{
+		for (uint8_t i = 0; i < attachCount; ++i)
+		{
+			if (bgfx::isValid(attachments[i]))
+				bgfx::destroy(attachments[i]);
+		}
+		if (reusedViewId)
+			m_freeViewIds.push_back(viewId);
+		else
+			--m_nextViewId;
 		return 0;
+	}
 
 	auto* rt = new BgfxRenderTarget();
 	rt->fb      = fb;
 	rt->width   = width;
 	rt->height  = height;
-	rt->viewId  = m_nextViewId++;
+	rt->viewId  = viewId;
 	rt->texWrap = new bgfx::TextureHandle(bgfx::getTexture(fb, 0));
 
 	bgfx::setViewFrameBuffer(rt->viewId, fb);
@@ -1137,6 +1226,8 @@ void BgfxBackend::Destroy_Render_Target(uintptr_t handle)
 	{
 		if (*it == target)
 		{
+			const uint16_t freedViewId = target->viewId;
+			bgfx::setViewFrameBuffer(freedViewId, BGFX_INVALID_HANDLE);
 			if (bgfx::isValid(target->captureTex))
 				bgfx::destroy(target->captureTex);
 			if (bgfx::isValid(target->fb))
@@ -1145,13 +1236,18 @@ void BgfxBackend::Destroy_Render_Target(uintptr_t handle)
 			for (unsigned i = 0; i < kMaxTextureStages; ++i)
 			{
 				if (m_stageTexture[i] == reinterpret_cast<uintptr_t>(target->texWrap))
+				{
 					m_stageTexture[i] = 0;
+					m_stageSamplerFlags[i] = UINT32_MAX;
+				}
 			}
 			delete target->texWrap;
-			if (m_currentView == target->viewId)
+			if (m_currentView == freedViewId)
 				m_currentView = 0;
 			delete target;
 			m_renderTargets.erase(it);
+			if (freedViewId >= 3)
+				m_freeViewIds.push_back(freedViewId);
 			UpdateViewOrder();
 			return;
 		}
@@ -1305,8 +1401,13 @@ void BgfxBackend::Set_Viewport(int16_t x, int16_t y, uint16_t width, uint16_t he
 					break;
 				}
 			}
+			bgfx::setViewRect(m_currentView, 0, 0, w, h);
 		}
-		bgfx::setViewRect(m_currentView, 0, 0, w, h);
+		else
+		{
+			bgfx::setViewRect(kView3D,     0, 0, w, h);
+			bgfx::setViewRect(kView3DPart, 0, 0, w, h);
+		}
 		return;
 	}
 
@@ -1332,11 +1433,21 @@ void BgfxBackend::Set_Viewport(int16_t x, int16_t y, uint16_t width, uint16_t he
 	// bgfx's setViewRect takes origin in pixels from top-left and unsigned
 	// extents. Negative `x`/`y` aren't supported — clamp to 0 and shrink the
 	// visible extent so the clipped rect still lands inside the target.
-	uint16_t ox = (sx < 0) ? static_cast<uint16_t>(0) : static_cast<uint16_t>(sx);
-	uint16_t oy = (sy < 0) ? static_cast<uint16_t>(0) : static_cast<uint16_t>(sy);
-	uint16_t ow = sw < 0 ? 0 : static_cast<uint16_t>(sw);
-	uint16_t oh = sh < 0 ? 0 : static_cast<uint16_t>(sh);
-	bgfx::setViewRect(m_currentView, ox, oy, ow, oh);
+	if (sx < 0) { sw += sx; sx = 0; }
+	if (sy < 0) { sh += sy; sy = 0; }
+	uint16_t ox = static_cast<uint16_t>(sx);
+	uint16_t oy = static_cast<uint16_t>(sy);
+	uint16_t ow = sw <= 0 ? 0 : static_cast<uint16_t>(sw);
+	uint16_t oh = sh <= 0 ? 0 : static_cast<uint16_t>(sh);
+	if (m_currentView == 0)
+	{
+		bgfx::setViewRect(kView3D,     ox, oy, ow, oh);
+		bgfx::setViewRect(kView3DPart, ox, oy, ow, oh);
+	}
+	else
+	{
+		bgfx::setViewRect(m_currentView, ox, oy, ow, oh);
+	}
 }
 
 void BgfxBackend::Set_Logical_Resolution(int logicalW, int logicalH)
@@ -1572,8 +1683,8 @@ bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
 	// Bind stage 0 — fall back to the built-in 2×2 white placeholder when
 	// nothing is bound so programs that sample never read garbage.
 	// Phase 5h.34: per-stage sampler flags from Set_Sampler_State override the
-	// program-bake defaults. `UINT32_MAX` tells bgfx "use the sampler state
-	// encoded at program-build time".
+	// texture's creation flags; `UINT32_MAX` (initial default) tells bgfx to
+	// use the texture's creation flags while `0` explicitly selects linear+wrap.
 	{
 		bgfx::TextureHandle bound = m_placeholderTexture;
 		if (m_stageTexture[0] != 0)
@@ -1582,23 +1693,26 @@ bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
 			if (bgfx::isValid(*owned))
 				bound = *owned;
 		}
-		const uint32_t flags0 = m_stageSamplerFlags[0] ? m_stageSamplerFlags[0] : UINT32_MAX;
-		bgfx::setTexture(0, m_uSampler, bound, flags0);
+		bgfx::setTexture(0, m_uSampler, bound, m_stageSamplerFlags[0]);
 	}
 
 	// Phase 5k / D5 — only the two-stage programs (tex2, terrain) declare
 	// s_texture1. bgfx validates sampler bindings against the program;
-	// binding to any other program triggers a warning.
+	// binding to any other program triggers a warning. When m_progTerrain is
+	// selected without a valid stage-1 texture, bind the white placeholder so
+	// the shader never reads an unbound sampler.
 	const bool needsStage1 = (prog.idx == m_progTex2.idx)
 	                      || (prog.idx == m_progTerrain.idx);
-	if (hasStage1 && needsStage1)
+	if (needsStage1)
 	{
-		auto* owned = reinterpret_cast<bgfx::TextureHandle*>(m_stageTexture[1]);
-		if (bgfx::isValid(*owned))
+		bgfx::TextureHandle bound1 = m_placeholderTexture;
+		if (hasStage1)
 		{
-			const uint32_t flags1 = m_stageSamplerFlags[1] ? m_stageSamplerFlags[1] : UINT32_MAX;
-			bgfx::setTexture(1, m_uSampler1, *owned, flags1);
+			auto* owned = reinterpret_cast<bgfx::TextureHandle*>(m_stageTexture[1]);
+			if (bgfx::isValid(*owned))
+				bound1 = *owned;
 		}
+		bgfx::setTexture(1, m_uSampler1, bound1, m_stageSamplerFlags[1]);
 	}
 
 	// Phase D6 — terrain cloud / lightmap overlay. Only m_progTerrain
@@ -1616,8 +1730,7 @@ bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
 			if (bgfx::isValid(*owned))
 				tex2 = *owned;
 		}
-		const uint32_t flags2 = m_stageSamplerFlags[2] ? m_stageSamplerFlags[2] : UINT32_MAX;
-		bgfx::setTexture(2, m_uSampler2, tex2, flags2);
+		bgfx::setTexture(2, m_uSampler2, tex2, m_stageSamplerFlags[2]);
 
 		bgfx::TextureHandle tex3 = m_placeholderTexture;
 		if (m_stageTexture[3] != 0)
@@ -1626,8 +1739,7 @@ bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
 			if (bgfx::isValid(*owned))
 				tex3 = *owned;
 		}
-		const uint32_t flags3 = m_stageSamplerFlags[3] ? m_stageSamplerFlags[3] : UINT32_MAX;
-		bgfx::setTexture(3, m_uSampler3, tex3, flags3);
+		bgfx::setTexture(3, m_uSampler3, tex3, m_stageSamplerFlags[3]);
 
 		bgfx::setUniform(m_uCloudParams, m_terrainCloudParams);
 	}

@@ -4509,6 +4509,10 @@ bool DX8Wrapper::Init(void* hwnd, bool)
 
 void DX8Wrapper::Shutdown()
 {
+	// Release cached vertex/index buffers, materials, and textures while the
+	// backend is still live so TextureBaseClass destructors can free GPU handles.
+	Release_Render_State();
+	Do_Onetime_Device_Dependent_Shutdowns();
 	// Phase 5h.2 — drain the bgfx backend before the rest of DX8Wrapper's
 	// state tears down, so any future Draw_* calls routed through
 	// RenderBackendRuntime see a null backend and fail closed.
@@ -4554,6 +4558,7 @@ void DX8Wrapper::Do_Onetime_Device_Dependent_Inits()
 }
 void DX8Wrapper::Do_Onetime_Device_Dependent_Shutdowns()
 {
+	PointGroupClass::_Shutdown();
 	MissingTexture::_Deinit();
 	VertexMaterialClass::Shutdown();
 	delete CurrentCaps;
@@ -4592,12 +4597,12 @@ void DX8Wrapper::End_Scene(bool flip_frame)
 void DX8Wrapper::Flip_To_Primary() {}
 
 void DX8Wrapper::Clear(bool clear_color, bool clear_z_stencil,
-                        const Vector3& color, float /*alpha*/,
+                        const Vector3& color, float alpha,
                         float z, unsigned int /*stencil*/)
 {
 	if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
 	{
-		const Vector4 clearColor(color.X, color.Y, color.Z, 1.0f);
+		const Vector4 clearColor(color.X, color.Y, color.Z, alpha);
 		b->Clear(clear_color, clear_z_stencil, clearColor, z);
 	}
 }
@@ -4762,11 +4767,14 @@ void DX8Wrapper::Apply_Render_State_Changes()
 		desc.texturingEnable = (s.Get_Texturing() != ShaderClass::TEXTURING_DISABLE);
 		desc.srcBlend       = TranslateShaderSrcBlend(s.Get_Src_Blend_Func());
 		desc.dstBlend       = TranslateShaderDstBlend(s.Get_Dst_Blend_Func());
-		// Phase 5o fog default comes from the shader's FogFuncType. FOG_DISABLE
-		// zeroes the enable flag; the fogStart/fogEnd/fogColor scene-globals
-		// are set elsewhere (ww3d::Set_Fog_Range) and remain cached in the
-		// backend from the previous upload.
-		desc.fogEnable      = (s.Get_Fog_Func() != ShaderClass::FOG_DISABLE);
+		// Phase 5o — forward both per-shader FogFunc and scene-global fog state
+		// (set via DX8Wrapper::Set_Fog) so fog range/color actually reach bgfx.
+		desc.fogEnable      = FogEnable && (s.Get_Fog_Func() != ShaderClass::FOG_DISABLE);
+		desc.fogStart       = std::bit_cast<float>(static_cast<uint32_t>(RenderStates[D3DRS_FOGSTART]));
+		desc.fogEnd         = std::bit_cast<float>(static_cast<uint32_t>(RenderStates[D3DRS_FOGEND]));
+		desc.fogColor[0]    = static_cast<float>((FogColor >> 16) & 0xFFu) / 255.0f;
+		desc.fogColor[1]    = static_cast<float>((FogColor >>  8) & 0xFFu) / 255.0f;
+		desc.fogColor[2]    = static_cast<float>( FogColor        & 0xFFu) / 255.0f;
 		b->Set_Shader(desc);
 		render_state_changed &= ~SHADER_CHANGED;
 	}
@@ -4973,9 +4981,11 @@ void DX8Wrapper::Set_Light(unsigned index, const LightClass& light)
 	Vector3 diffuse;
 	light.Get_Diffuse(&diffuse);
 	const float intensity = light.Get_Intensity();
-	desc.color[0]    = diffuse.X * intensity;
-	desc.color[1]    = diffuse.Y * intensity;
-	desc.color[2]    = diffuse.Z * intensity;
+	// BgfxBackend::ApplyDrawState multiplies color and specular by intensity,
+	// so keep diffuse/specular unscaled here to avoid squaring intensity.
+	desc.color[0]    = diffuse.X;
+	desc.color[1]    = diffuse.Y;
+	desc.color[2]    = diffuse.Z;
 	desc.intensity   = intensity;
 
 	Vector3 ambient;
@@ -4984,9 +4994,9 @@ void DX8Wrapper::Set_Light(unsigned index, const LightClass& light)
 
 	Vector3 spec;
 	light.Get_Specular(&spec);
-	desc.specular[0] = spec.X * intensity;
-	desc.specular[1] = spec.Y * intensity;
-	desc.specular[2] = spec.Z * intensity;
+	desc.specular[0] = spec.X;
+	desc.specular[1] = spec.Y;
+	desc.specular[2] = spec.Z;
 
 	const Vector3 pos = light.Get_Position();
 	desc.position[0] = pos.X;
@@ -5101,8 +5111,22 @@ void DX8Wrapper::Set_Light_Environment(LightEnvironmentClass* env)
 		b->Set_Light(static_cast<unsigned>(i), &desc);
 	}
 
+	unsigned firstDisabled = static_cast<unsigned>(lightCount);
+	if (lightCount == 0 && ambientScalar > 0.0f)
+	{
+		// BgfxBackend reads globalAmbient from slot 0 when enabled; keep slot 0
+		// active with zero diffuse so ambient-only environments don't turn black.
+		LightDesc ambOnly;
+		ambOnly.type      = LightDesc::LIGHT_DIRECTIONAL;
+		ambOnly.color[0]  = ambOnly.color[1] = ambOnly.color[2] = 0.0f;
+		ambOnly.ambient   = ambientScalar;
+		ambOnly.intensity = 1.0f;
+		b->Set_Light(0, &ambOnly);
+		firstDisabled = 1;
+	}
+
 	// Disable trailing slots so stale state doesn't leak from a prior env.
-	for (unsigned i = static_cast<unsigned>(lightCount); i < kMaxBackendLights; ++i)
+	for (unsigned i = firstDisabled; i < kMaxBackendLights; ++i)
 		b->Set_Light(i, nullptr);
 }
 
@@ -5241,10 +5265,44 @@ void DX8Wrapper::Draw_Triangles(unsigned short start_index,
 	if (inds == nullptr)
 		return;
 
-	const unsigned short* firstIdx = inds + render_state.iba_offset + start_index;
-	const uint8_t*        firstVert = vertBytes + (render_state.vba_offset + min_vertex_index) * stride;
+	const unsigned baseVert = static_cast<unsigned>(render_state.vba_offset)
+	                        + static_cast<unsigned>(render_state.index_base_offset);
+	unsigned effectiveMin   = min_vertex_index;
+	unsigned effectiveCount = vertex_count;
+	if (effectiveCount < 3)
+	{
+		effectiveMin = 0;
+		if (vbType == BUFFER_TYPE_DYNAMIC_DX8 || vbType == BUFFER_TYPE_DYNAMIC_SORTING)
+		{
+			effectiveCount = render_state.vba_count;
+		}
+		else
+		{
+			const unsigned totalVerts = vb->Get_Vertex_Count();
+			effectiveCount = (totalVerts > baseVert) ? (totalVerts - baseVert) : 0;
+		}
+	}
+	if (effectiveCount == 0 || polygon_count == 0)
+		return;
 
-	b->Draw_Triangles_Dynamic(firstVert, vertex_count, layout, firstIdx, polygon_count * 3);
+	const unsigned indexCount = static_cast<unsigned>(polygon_count) * 3u;
+	const unsigned short* firstIdx  = inds + render_state.iba_offset + start_index;
+	const uint8_t*        firstVert = vertBytes + (baseVert + effectiveMin) * stride;
+
+	if (effectiveMin == 0)
+	{
+		b->Draw_Triangles_Dynamic(firstVert, effectiveCount, layout, firstIdx, indexCount);
+	}
+	else
+	{
+		// D3D8 indices address relative to baseVert (not baseVert + min_vertex_index),
+		// so rebase each index down by effectiveMin when slicing the vertex stream.
+		static std::vector<uint16_t> s_rebasedIdx;
+		s_rebasedIdx.resize(indexCount);
+		for (unsigned i = 0; i < indexCount; ++i)
+			s_rebasedIdx[i] = static_cast<uint16_t>(firstIdx[i] - effectiveMin);
+		b->Draw_Triangles_Dynamic(firstVert, effectiveCount, layout, s_rebasedIdx.data(), indexCount);
+	}
 }
 
 void DX8Wrapper::Draw_Strip(unsigned short, unsigned short, unsigned short, unsigned short)

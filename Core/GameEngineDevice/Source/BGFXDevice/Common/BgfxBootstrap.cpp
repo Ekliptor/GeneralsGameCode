@@ -12,7 +12,9 @@
 #include "BGFXDevice/Common/BgfxBootstrap.h"
 #include "BGFXDevice/Common/BgfxBackend.h"
 #include "BGFXDevice/Common/BgfxTextureCache.h"
+#if defined(RTS_PLATFORM_SDL)
 #include "SDLDevice/Common/SDLGlobals.h"
+#endif
 
 #include <cstdio>  // fprintf in Ensure_Init's hwnd-changed warning path.
 
@@ -47,12 +49,14 @@ bool Ensure_Init(void* hwnd, int width, int height, bool windowed)
 	// viewport callers that ask for "full back-buffer" cover every pixel.
 	int bgfxW = width;
 	int bgfxH = height;
+#if defined(RTS_PLATFORM_SDL)
 	int pixW = 0, pixH = 0;
 	if (SDLDevice::getWindowPixelSize(pixW, pixH))
 	{
 		bgfxW = pixW;
 		bgfxH = pixH;
 	}
+#endif
 	if (s_instance != nullptr)
 	{
 		// Already up. If the caller's geometry differs, reset in place so

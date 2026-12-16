@@ -34,6 +34,7 @@
 #include <cstring>
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 #include <string>
 #include <vector>
 
@@ -78,22 +79,13 @@ std::vector<Vector3>    g_skinNorm;
 // surfaceclass.cpp. Output is grep-able via "[PhaseD11:directsubmit]".
 void Diag_LogDirectSubmit_Once(MeshClass& mesh, MeshModelClass* model)
 {
-	static const char* seen[256] = {};
-	static int seenCount = 0;
+	static std::unordered_set<std::string> seen;
 
 	const char* name = model->Get_Name();
 	if (name == nullptr) name = "<unnamed>";
 
-	for (int i = 0; i < seenCount; ++i) {
-		if (seen[i] == name) return;
-		if (std::strcmp(seen[i], name) == 0) return;
-	}
-	if (seenCount < static_cast<int>(sizeof(seen) / sizeof(seen[0]))) {
-		seen[seenCount++] = name;
-	} else {
-		// Cap reached — stop logging new names but don't crash.
+	if (seen.size() >= 256 || !seen.emplace(name).second)
 		return;
-	}
 
 	const int passCount = model->Get_Pass_Count();
 	const int sortLevel = model->Get_Sort_Level();
@@ -255,18 +247,10 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 		if (const uint16* blinks = model->Get_Vertex_Bone_Links()) {
 			for (int i = 0; i < vCount; ++i) {
 				if (blinks[i] >= np) {
-					static const char* skipped[256] = {};
-					static int skippedCount = 0;
+					static std::unordered_set<std::string> skipped;
 					const char* mname = mesh.Get_Name();
 					if (mname == nullptr) mname = "<unnamed>";
-					bool already = false;
-					for (int s = 0; s < skippedCount; ++s) {
-						if (skipped[s] == mname || std::strcmp(skipped[s], mname) == 0) {
-							already = true; break;
-						}
-					}
-					if (!already && skippedCount < 256) {
-						skipped[skippedCount++] = mname;
+					if (skipped.size() < 256 && skipped.emplace(mname).second) {
 						std::fprintf(stderr,
 							"[PhaseD13c3:skipBoneOOR] name=%s htreePivots=%d badBoneIdx=%d "
 							"(stubbed Get_HTree → 1-pivot fallback; bgfx infantry collapses)\n",
@@ -330,18 +314,10 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 	// name. Confirms whether collapsed (zero-extent) skinned vertices
 	// are the silver-rectangle source.
 	{
-		static const char* seenBbox[256] = {};
-		static int seenBboxCount = 0;
+		static std::unordered_set<std::string> seenBbox;
 		const char* mname = mesh.Get_Name();
 		if (mname == nullptr) mname = "<unnamed>";
-		bool already = false;
-		for (int i = 0; i < seenBboxCount; ++i) {
-			if (seenBbox[i] == mname || std::strcmp(seenBbox[i], mname) == 0) {
-				already = true; break;
-			}
-		}
-		if (!already && seenBboxCount < 256) {
-			seenBbox[seenBboxCount++] = mname;
+		if (seenBbox.size() < 256 && seenBbox.emplace(mname).second) {
 			float minX = pos[0].X, maxX = pos[0].X;
 			float minY = pos[0].Y, maxY = pos[0].Y;
 			float minZ = pos[0].Z, maxZ = pos[0].Z;
@@ -431,18 +407,10 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 	//   PMWALLCHN3, UIRGRD_SKN.MUZZLEFX01, UITUNF_SKN.MUZZLEFX01 (arrays)
 	//   CVJUNK_D.WINDOWS (multi-pass).
 	{
-		static const char* seenSlow[64] = {};
-		static int seenSlowCount = 0;
+		static std::unordered_set<std::string> seenSlow;
 		const char* mname = model->Get_Name();
 		if (mname == nullptr) mname = "<unnamed>";
-		bool already = false;
-		for (int i = 0; i < seenSlowCount; ++i) {
-			if (seenSlow[i] == mname || std::strcmp(seenSlow[i], mname) == 0) {
-				already = true; break;
-			}
-		}
-		if (!already && seenSlowCount < 64) {
-			seenSlow[seenSlowCount++] = mname;
+		if (seenSlow.size() < 64 && seenSlow.emplace(mname).second) {
 			std::fprintf(stderr,
 				"[PhaseD12:slowpath] name=%s passes=%d arr00=%d arr01=%d shArr0=%d\n",
 				mname, passCount,
@@ -488,6 +456,8 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 				DX8Wrapper::Set_Texture(0, static_cast<TextureBaseClass*>(nullptr));
 			if (TextureClass* tex1 = model->Peek_Single_Texture(pass, 1))
 				DX8Wrapper::Set_Texture(1, tex1);
+			else
+				DX8Wrapper::Set_Texture(1, static_cast<TextureBaseClass*>(nullptr));
 
 			DX8Wrapper::Set_Transform(D3DTS_WORLD, worldXform);
 			if (rinfo.light_environment != nullptr)
@@ -524,6 +494,8 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 					DX8Wrapper::Set_Texture(0, static_cast<TextureBaseClass*>(nullptr));
 				if (runTex1)
 					DX8Wrapper::Set_Texture(1, runTex1);
+				else
+					DX8Wrapper::Set_Texture(1, static_cast<TextureBaseClass*>(nullptr));
 				DX8Wrapper::Set_Transform(D3DTS_WORLD, worldXform);
 				if (rinfo.light_environment != nullptr)
 					DX8Wrapper::Set_Light_Environment(rinfo.light_environment);

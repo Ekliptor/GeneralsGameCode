@@ -65,11 +65,15 @@ class AlphaTerrainTextureClass : public TextureClass
 	W3DMPO_CODE(AlphaTerrainTextureClass)
 protected:
 		virtual void Apply(unsigned int stage) override;
+#ifndef RTS_RENDERER_DX8
+		TextureClass *m_baseTex = nullptr;
+#endif
 public:
 		// Create texture for a height map.
 		AlphaTerrainTextureClass(TextureClass *pBaseTex );
-
-		// just use default destructor. ~TerrainTextureClass();
+#ifndef RTS_RENDERER_DX8
+		virtual ~AlphaTerrainTextureClass() override;
+#endif
 
 };
 

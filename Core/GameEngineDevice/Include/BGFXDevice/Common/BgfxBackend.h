@@ -326,16 +326,17 @@ private:
 	uintptr_t m_stageTexture[kMaxTextureStages] = { 0, 0, 0, 0 };
 
 	// Phase 5h.34 — per-stage sampler flags in bgfx's native format. Computed
-	// once per Set_Sampler_State call and OR-ed into `setTexture` at submit
-	// time. Default is "bilinear + wrap" which matches the filter/addr
-	// defaults used before 5h.34.
-	uint32_t  m_stageSamplerFlags[kMaxTextureStages] = { 0, 0, 0, 0 };
+	// once per Set_Sampler_State call and passed directly to `setTexture` at
+	// submit time. `UINT32_MAX` is bgfx's sentinel meaning "use the texture's
+	// creation-time sampler flags" (preserving 0 as explicit bilinear+wrap+mips).
+	uint32_t  m_stageSamplerFlags[kMaxTextureStages] = { UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX };
 
 	// Phase 5p — off-screen render targets. Each RT owns a bgfx FrameBuffer
 	// and a dedicated view ID; the backbuffer keeps view 0. Inside
 	// ApplyDrawState / Clear / Begin_Scene we submit to `m_currentView`
 	// instead of hard-coded 0. `setViewOrder` is rebuilt on every
-	// Create_Render_Target so all RT views submit before the backbuffer.
+	// Create_Render_Target / Destroy_Render_Target so all RT views submit
+	// before the backbuffer.
 	struct BgfxRenderTarget
 	{
 		bgfx::FrameBufferHandle fb       = BGFX_INVALID_HANDLE;
@@ -350,6 +351,7 @@ private:
 		uint16_t                height   = 0;
 	};
 	std::vector<BgfxRenderTarget*> m_renderTargets;
+	std::vector<uint16_t>          m_freeViewIds;
 	uint16_t m_currentView = 0;   // 0 == backbuffer-3D when no RT bound
 	uint16_t m_nextViewId  = 3;   // RTs allocate from 3 (kView2D=1, kView3DPart=2 reserved)
 

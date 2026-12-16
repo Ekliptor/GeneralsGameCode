@@ -42,14 +42,17 @@ void main()
 	gl_Position = mul(u_modelViewProj, vec4(a_position, 1.0));
 
 	vec3 worldPos    = mul(u_model[0], vec4(a_position, 1.0)).xyz;
-	vec3 worldNormal = normalize(mul(u_model[0], vec4(a_normal, 0.0)).xyz);
-	vec3 viewDir     = normalize(u_invView[3].xyz - worldPos);
+	vec3 rawNormal   = mul(u_model[0], vec4(a_normal, 0.0)).xyz;
+	vec3 worldNormal = rawNormal / max(length(rawNormal), 0.0001);
+	vec3 rawView     = u_invView[3].xyz - worldPos;
+	vec3 viewDir     = rawView / max(length(rawView), 0.0001);
 
 	vec3 lighting = vec3_splat(u_lightDirArr[0].w);
 	vec3 specular = vec3_splat(0.0);
 	for (int i = 0; i < 4; ++i)
 	{
-		vec3 dirLight = -normalize(u_lightDirArr[i].xyz);
+		vec3 rawDirLight = u_lightDirArr[i].xyz;
+		vec3 dirLight    = -(rawDirLight / max(length(rawDirLight), 0.0001));
 
 		vec3  pointToLight = u_lightPosArr[i].xyz - worldPos;
 		float pointDist    = length(pointToLight);
@@ -60,8 +63,9 @@ void main()
 		float pointAtten = clamp(1.0 - pointDist / max(u_lightPosArr[i].w, 0.001), 0.0, 1.0);
 		float atten   = mix(1.0, pointAtten, isPoint);
 
-		float isSpot    = step(0.0, u_lightSpotArr[i].w);
-		vec3  spotDir   = normalize(u_lightSpotArr[i].xyz);
+		float isSpot     = step(0.0, u_lightSpotArr[i].w);
+		vec3  rawSpotDir = u_lightSpotArr[i].xyz;
+		vec3  spotDir    = rawSpotDir / max(length(rawSpotDir), 0.0001);
 		float spotCos   = dot(spotDir, -L);
 		float outerCos  = u_lightSpotArr[i].w;
 		float innerCos  = u_lightColorArr[i].w;
@@ -75,7 +79,8 @@ void main()
 		// Phase 5h.11 — Blinn-Phong. Only compute when the slot contributes
 		// any specular + diffuse (ndotl > 0 avoids the GPU doing pow() for
 		// back-facing fragments whose highlight is behind the surface).
-		vec3  H      = normalize(L + viewDir);
+		vec3  rawH   = L + viewDir;
+		vec3  H      = rawH / max(length(rawH), 0.0001);
 		float ndoth  = max(dot(worldNormal, H), 0.0);
 		float specF  = pow(ndoth, max(u_materialSpec.w, 1.0)) * step(0.0001, ndotl);
 		specular    += u_lightSpecArr[i].rgb * specF * common;

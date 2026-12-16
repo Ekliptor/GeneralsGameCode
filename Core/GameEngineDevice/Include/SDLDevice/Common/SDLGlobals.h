@@ -34,9 +34,16 @@ namespace SDLDevice
 	extern SDL_Window *TheSDLWindow;
 
 	// Returns the platform-native window handle from the SDL window.
-	// Windows: HWND.  macOS: NSWindow*.  Linux: X11 Window (cast to void*).
+	// Windows: HWND.  macOS: NSWindow*.  Linux: Wayland wl_surface* or X11 Window.
 	// Used by DX8 init (HWND), bgfx platform data, cursor-clip, and title bar.
 	void *getNativeWindowHandle();
+
+	// Returns the platform-native display handle from the SDL window on Linux
+	// (Wayland wl_display* or X11 Display*), or nullptr on other platforms.
+	void *getNativeDisplayHandle();
+
+	// Returns true when running on Linux under Wayland (used for bgfx::PlatformData::type).
+	bool isWayland();
 
 	// Fill `w`/`h` with the window's back-buffer pixel size — on Retina /
 	// high-DPI displays this is larger than the logical window size we

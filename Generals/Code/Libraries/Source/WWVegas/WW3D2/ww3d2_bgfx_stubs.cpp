@@ -569,7 +569,11 @@ void DX8RendererDebugger::Add_Mesh(MeshClass * /*mesh*/) {}
 // WW3DAssetManager::Get_Texture (the same path terrain textures use).
 TextureClass * Load_Texture(ChunkLoadClass & cload)
 {
-    if (!cload.Open_Chunk() || cload.Cur_Chunk_ID() != W3D_CHUNK_TEXTURE) {
+    if (!cload.Open_Chunk()) {
+        return nullptr;
+    }
+    if (cload.Cur_Chunk_ID() != W3D_CHUNK_TEXTURE) {
+        cload.Close_Chunk();
         return nullptr;
     }
 
@@ -579,9 +583,13 @@ TextureClass * Load_Texture(ChunkLoadClass & cload)
 
     while (cload.Open_Chunk()) {
         switch (cload.Cur_Chunk_ID()) {
-            case W3D_CHUNK_TEXTURE_NAME:
-                cload.Read(name, cload.Cur_Chunk_Length());
+            case W3D_CHUNK_TEXTURE_NAME: {
+                const unsigned len = cload.Cur_Chunk_Length();
+                const unsigned toRead = (len < sizeof(name) - 1) ? len : static_cast<unsigned>(sizeof(name) - 1);
+                cload.Read(name, toRead);
+                name[toRead] = '\0';
                 break;
+            }
             case W3D_CHUNK_TEXTURE_INFO:
                 cload.Read(&texinfo, sizeof(W3dTextureInfoStruct));
                 hastexinfo = true;

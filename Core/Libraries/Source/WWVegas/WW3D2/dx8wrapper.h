@@ -849,6 +849,7 @@ WWINLINE void DX8Wrapper::Set_Fog(bool enable, const Vector3 &color, float start
 	// Set renderstates which are not affected by the shader
 	Set_DX8_Render_State(D3DRS_FOGSTART, static_cast<DWORD>(std::bit_cast<uint32_t>(start)));
 	Set_DX8_Render_State(D3DRS_FOGEND,   static_cast<DWORD>(std::bit_cast<uint32_t>(end)));
+	render_state_changed |= SHADER_CHANGED;
 }
 
 

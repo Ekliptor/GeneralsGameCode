@@ -2696,17 +2696,25 @@ Int W3DShaderManager::setShader(ShaderTypes shader, Int pass)
 	    shader == ST_TERRAIN_BASE ||
 	    shader == ST_TERRAIN_BASE_NOISE1 ||
 	    shader == ST_TERRAIN_BASE_NOISE2 ||
-	    shader == ST_TERRAIN_BASE_NOISE12;
+	    shader == ST_TERRAIN_BASE_NOISE12 ||
+	    shader == ST_FLAT_TERRAIN_BASE ||
+	    shader == ST_FLAT_TERRAIN_BASE_NOISE1 ||
+	    shader == ST_FLAT_TERRAIN_BASE_NOISE2 ||
+	    shader == ST_FLAT_TERRAIN_BASE_NOISE12;
 	if (isTerrainShader)
 	{
 		DX8Wrapper::Set_Texture(1, m_Textures[1]);
 
 		const bool useCloud =
 		    shader == ST_TERRAIN_BASE_NOISE1 ||
-		    shader == ST_TERRAIN_BASE_NOISE12;
+		    shader == ST_TERRAIN_BASE_NOISE12 ||
+		    shader == ST_FLAT_TERRAIN_BASE_NOISE1 ||
+		    shader == ST_FLAT_TERRAIN_BASE_NOISE12;
 		const bool useLightmap =
 		    shader == ST_TERRAIN_BASE_NOISE2 ||
-		    shader == ST_TERRAIN_BASE_NOISE12;
+		    shader == ST_TERRAIN_BASE_NOISE12 ||
+		    shader == ST_FLAT_TERRAIN_BASE_NOISE2 ||
+		    shader == ST_FLAT_TERRAIN_BASE_NOISE12;
 		DX8Wrapper::Set_Texture(2, useCloud    ? m_Textures[2] : nullptr);
 		DX8Wrapper::Set_Texture(3, useLightmap ? m_Textures[3] : nullptr);
 
@@ -2721,6 +2729,10 @@ Int W3DShaderManager::setShader(ShaderTypes shader, Int pass)
 			    terrainShader2Stage.m_yOffset,
 			    stretch);
 		}
+	}
+	else if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
+	{
+		b->Set_Terrain_Pass_Active(false);
 	}
 	return TRUE;
 #else

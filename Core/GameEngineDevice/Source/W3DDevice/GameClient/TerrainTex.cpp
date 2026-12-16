@@ -503,6 +503,48 @@ void TerrainTextureClass::setLOD(Int LOD)
 //=============================================================================
 Bool TerrainTextureClass::updateFlat(WorldHeightMap *htMap, Int xCell, Int yCell, Int cellWidth, Int pixelsPerCell)
 {
+#ifndef RTS_RENDERER_DX8
+	const int width  = Get_Width();
+	const int height = Get_Height();
+	if (width != cellWidth * pixelsPerCell || height != cellWidth * pixelsPerCell || width <= 0 || height <= 0) {
+		return false;
+	}
+	const uintptr_t bgfxHandle = Peek_Bgfx_Handle();
+	IRenderBackend* backend = RenderBackendRuntime::Get_Active();
+	if (bgfxHandle == 0 || backend == nullptr) {
+		return false;
+	}
+
+	const Int pixelBytes = 4; // RGBA8
+	const Int rowBytes = width * pixelBytes;
+	std::vector<UnsignedByte> staging(static_cast<size_t>(height) * rowBytes, 0);
+	UnsignedByte* base = staging.data();
+
+	for (Int cellX = 0; cellX < cellWidth; cellX++) {
+		for (Int cellY = 0; cellY < cellWidth; cellY++) {
+			UnsignedByte* pBGR = htMap->getPointerToTileData(xCell + cellX, yCell + cellY, pixelsPerCell);
+			if (pBGR == nullptr) continue;
+			for (Int k = pixelsPerCell - 1; k >= 0; k--) {
+				const Int row = pixelsPerCell * (cellWidth - cellY - 1) + k;
+				UnsignedByte* dst = base + row * rowBytes + cellX * pixelsPerCell * pixelBytes;
+				for (Int l = 0; l < pixelsPerCell; l++) {
+					dst[0] = pBGR[2];
+					dst[1] = pBGR[1];
+					dst[2] = pBGR[0];
+					dst[3] = 255;
+					dst += pixelBytes;
+					pBGR += TILE_BYTES_PER_PIXEL;
+				}
+			}
+		}
+	}
+
+	backend->Update_Texture_RGBA8(bgfxHandle,
+	                              staging.data(),
+	                              static_cast<uint16_t>(width),
+	                              static_cast<uint16_t>(height));
+	return true;
+#else
 	// D3DTexture is our texture;
 
 	IDirect3DSurface8 *surface_level;
@@ -555,6 +597,7 @@ Bool TerrainTextureClass::updateFlat(WorldHeightMap *htMap, Int xCell, Int yCell
 	surface_level->Release();
 	DX8Wrapper::Generate_Mipmaps(Peek_D3D_Texture());
 	return(surface_desc.Height);
+#endif // RTS_RENDERER_DX8
 }
 
 //=============================================================================
@@ -617,10 +660,32 @@ AlphaTerrainTextureClass::AlphaTerrainTextureClass( TextureClass *pBaseTex ):
 	TextureClass(8, 8,
 		WW3D_FORMAT_A1R5G5B5, MIP_LEVELS_1 )
 {
+#ifndef RTS_RENDERER_DX8
+	if (pBaseTex) {
+		if (Peek_Bgfx_Handle() != 0) {
+			if (IRenderBackend* b = RenderBackendRuntime::Get_Active()) {
+				b->Destroy_Texture(Peek_Bgfx_Handle());
+			}
+		}
+		REF_PTR_SET(m_baseTex, pBaseTex);
+		Set_Bgfx_Handle_Alias(pBaseTex->Peek_Bgfx_Handle());
+		Width  = pBaseTex->Get_Width();
+		Height = pBaseTex->Get_Height();
+	}
+#else
 	// Attach the base texture's d3d texture.
 	IDirect3DTexture8 * d3d_tex = pBaseTex->Peek_D3D_Texture();
 	Set_D3D_Base_Texture(d3d_tex);
+#endif
 }
+
+#ifndef RTS_RENDERER_DX8
+AlphaTerrainTextureClass::~AlphaTerrainTextureClass()
+{
+	Set_Bgfx_Handle_Alias(0);
+	REF_PTR_RELEASE(m_baseTex);
+}
+#endif
 
 
 //=============================================================================

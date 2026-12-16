@@ -12,9 +12,32 @@
 
 #include "TARGA.h"
 
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb_image_write.h>
+
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+
+namespace {
+bool HasExtensionNoCase(const char* path, const char* ext)
+{
+	if (!path || !ext) return false;
+	const size_t pathLen = std::strlen(path);
+	const size_t extLen  = std::strlen(ext);
+	if (pathLen < extLen) return false;
+	const char* tail = path + (pathLen - extLen);
+	for (size_t i = 0; i < extLen; ++i)
+	{
+		if (std::tolower(static_cast<unsigned char>(tail[i])) !=
+		    std::tolower(static_cast<unsigned char>(ext[i])))
+			return false;
+	}
+	return true;
+}
+} // namespace
 
 // --- diagnostics --------------------------------------------------------
 
@@ -58,7 +81,7 @@ void BgfxScreenshotCallback::screenShot(const char* filePath,
                                         uint32_t width,
                                         uint32_t height,
                                         uint32_t pitch,
-                                        bgfx::TextureFormat::Enum /*format*/,
+                                        bgfx::TextureFormat::Enum format,
                                         const void* data,
                                         uint32_t /*size*/,
                                         bool yflip)
@@ -69,34 +92,76 @@ void BgfxScreenshotCallback::screenShot(const char* filePath,
 		return;
 	}
 
-	// bgfx gives us 4-byte BGRA with `pitch` bytes per row (≥ width*4).
-	// Targa wants a tightly-packed 24-bit RGB buffer (the TGA spec is BGR
-	// on disk, but WWLib's Targa::Save writes the bytes we hand it verbatim
-	// to the pixel area — and other sites in this tree that emit 24-bit
-	// TGA via this class feed it BGR-ordered bytes, see
-	// W3DDisplay::takeScreenShot's CAPTURE_TO_TARGA branch which writes
-	// (B, G, R) per pixel before calling Save).
+	const bool isRGBA = (format == bgfx::TextureFormat::RGBA8 || format == bgfx::TextureFormat::RGBA8S
+	                  || format == bgfx::TextureFormat::RGBA8U || format == bgfx::TextureFormat::RGBA8I);
+	const bool isRGB  = (format == bgfx::TextureFormat::RGB8 || format == bgfx::TextureFormat::RGB8S
+	                  || format == bgfx::TextureFormat::RGB8U || format == bgfx::TextureFormat::RGB8I);
+	const uint32_t srcBpp = isRGB ? 3u : 4u;
+
 	const uint32_t pixelCount = width * height;
-	char* image = static_cast<char*>(std::malloc(static_cast<size_t>(pixelCount) * 3));
-	if (!image)
+	uint8_t* rgb = static_cast<uint8_t*>(std::malloc(static_cast<size_t>(pixelCount) * 3));
+	if (!rgb)
 	{
-		std::fprintf(stderr, "[bgfx:screenShot] malloc failed for %ux%u TGA\n", width, height);
+		std::fprintf(stderr, "[bgfx:screenShot] malloc failed for %ux%u screenshot\n", width, height);
 		return;
 	}
 
+	const bool writePng = HasExtensionNoCase(filePath, ".png");
+	const bool writeJpg = HasExtensionNoCase(filePath, ".jpg") || HasExtensionNoCase(filePath, ".jpeg");
+
+	// Extract tightly-packed [R, G, B] pixels.
+	// - Targa::Save calls InvertImage() on TGA_TRUECOLOR to swap byte 0 <-> byte 2
+	//   to on-disk BGR, so Targa expects [R, G, B] in memory.
+	// - stbi_write_png / stbi_write_jpg expect top-down [R, G, B].
+	//   When bgfx delivers yflip=true (bottom-left origin, e.g. OpenGL), flip rows
+	//   while extracting for PNG/JPEG.
+	const bool flipForStb = (writePng || writeJpg) && yflip;
 	const uint8_t* srcBase = static_cast<const uint8_t*>(data);
 	for (uint32_t y = 0; y < height; ++y)
 	{
-		const uint8_t* srcRow = srcBase + static_cast<size_t>(y) * pitch;
-		char* dstRow = image + static_cast<size_t>(y) * width * 3;
+		const uint32_t srcY = flipForStb ? (height - 1u - y) : y;
+		const uint8_t* srcRow = srcBase + static_cast<size_t>(srcY) * pitch;
+		uint8_t* dstRow = rgb + static_cast<size_t>(y) * width * 3;
 		for (uint32_t x = 0; x < width; ++x)
 		{
-			const uint8_t* px = srcRow + x * 4; // BGRA
-			char* out = dstRow + x * 3;
-			out[0] = static_cast<char>(px[0]); // B
-			out[1] = static_cast<char>(px[1]); // G
-			out[2] = static_cast<char>(px[2]); // R
+			const uint8_t* px = srcRow + static_cast<size_t>(x) * srcBpp;
+			uint8_t* out = dstRow + static_cast<size_t>(x) * 3;
+			if (isRGBA || isRGB)
+			{
+				out[0] = px[0]; // R
+				out[1] = px[1]; // G
+				out[2] = px[2]; // B
+			}
+			else
+			{
+				// BGRA8 (default on Metal / D3D / Vulkan)
+				out[0] = px[2]; // R
+				out[1] = px[1]; // G
+				out[2] = px[0]; // B
+			}
 		}
+	}
+
+	if (writePng)
+	{
+		if (!stbi_write_png(filePath, static_cast<int>(width), static_cast<int>(height),
+		                    3, rgb, static_cast<int>(width * 3)))
+		{
+			std::fprintf(stderr, "[bgfx:screenShot] stbi_write_png(%s) failed\n", filePath);
+		}
+		std::free(rgb);
+		return;
+	}
+
+	if (writeJpg)
+	{
+		if (!stbi_write_jpg(filePath, static_cast<int>(width), static_cast<int>(height),
+		                    3, rgb, 90))
+		{
+			std::fprintf(stderr, "[bgfx:screenShot] stbi_write_jpg(%s) failed\n", filePath);
+		}
+		std::free(rgb);
+		return;
 	}
 
 	Targa targ;
@@ -105,7 +170,7 @@ void BgfxScreenshotCallback::screenShot(const char* filePath,
 	targ.Header.Height = static_cast<short>(height);
 	targ.Header.PixelDepth = 24;
 	targ.Header.ImageType = TGA_TRUECOLOR;
-	targ.SetImage(image, static_cast<long>(static_cast<size_t>(pixelCount) * 3));
+	targ.SetImage(reinterpret_cast<char*>(rgb), static_cast<long>(static_cast<size_t>(pixelCount) * 3));
 
 	// TGA origin convention: TGAF_IMAGE + `Header.ImageType=TGA_TRUECOLOR`
 	// writes pixels with bottom-left origin. bgfx's `_yflip=true` means the
@@ -124,7 +189,7 @@ void BgfxScreenshotCallback::screenShot(const char* filePath,
 	// returns. After Save we can drop the buffer — clear the pointer so the
 	// destructor doesn't double-free.
 	targ.SetImage(nullptr, 0);
-	std::free(image);
+	std::free(rgb);
 }
 
 // --- video capture (unused) --------------------------------------------

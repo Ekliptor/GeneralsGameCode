@@ -151,10 +151,13 @@ static Bool wireframeForDebug = 0;
 
 void WaterRenderObjClass::setupJbaWaterShader()
 {
-	if (!TheWaterTransparency->m_additiveBlend)
-		Renderer::Set_Shader(ShaderClass::_PresetAlphaShader);
-	else
-		Renderer::Set_Shader(ShaderClass::_PresetAdditiveShader);
+	ShaderClass waterShader = !TheWaterTransparency->m_additiveBlend
+		? ShaderClass::_PresetAlphaShader
+		: ShaderClass::_PresetAdditiveShader;
+#ifndef RTS_RENDERER_DX8
+	waterShader.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);
+#endif
+	Renderer::Set_Shader(waterShader);
 
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
 	Renderer::Set_Material(vmat);
@@ -167,6 +170,7 @@ void WaterRenderObjClass::setupJbaWaterShader()
 	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, D3DTSS_ALPHAOP,   D3DTOP_ADD );
 	if (!m_riverAlphaEdge->Is_Initialized())
 		m_riverAlphaEdge->Init();
+#ifdef RTS_RENDERER_DX8
 	DX8Wrapper::_Get_D3D_Device8()->SetTexture(3,m_riverAlphaEdge->Peek_D3D_Texture());
 	DX8Wrapper::Set_DX8_Texture_Stage_State(3,  D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
 	DX8Wrapper::Set_DX8_Texture_Stage_State(3,  D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
@@ -204,19 +208,22 @@ void WaterRenderObjClass::setupJbaWaterShader()
 		DX8Wrapper::_Set_DX8_Transform(D3DTS_TEXTURE2, destMatrix);
 
 	}
-	m_pDev->SetTextureStageState( 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 1, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 1, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 2, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 2, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 3, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 3, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
+	if (m_pDev) {
+		m_pDev->SetTextureStageState( 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 1, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 1, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 2, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 2, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 3, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 3, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
+	}
 	if (m_riverWaterPixelShader){
 		Vector4 reflFactor(REFLECTION_FACTOR, REFLECTION_FACTOR, REFLECTION_FACTOR, 1.0f);
 		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(0, &reflFactor, 1);
 		DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_riverWaterPixelShader);
 	}
+#endif
 }
 
 
@@ -484,6 +491,8 @@ HRESULT WaterRenderObjClass::initBumpMap(LPDIRECT3DTEXTURE8 *pTex, TextureClass 
 //-------------------------------------------------------------------------------------------------
 HRESULT WaterRenderObjClass::generateVertexBuffer( Int sizeX, Int sizeY, Int vertexSize, Bool doStatic)
 {
+	if (!m_pDev)
+		return E_FAIL;
 	m_numVertices=sizeX*sizeY;
 	//Assuming dynamic vertex buffer, allocate maximum multiple of required size to allow rendering from
 	//different parts of the buffer. 5-15-03: Disabled this since we use DISCARD mode instead to avoid Nvidia Runtime bug. -MW
@@ -565,6 +574,8 @@ HRESULT WaterRenderObjClass::generateVertexBuffer( Int sizeX, Int sizeY, Int ver
 //-------------------------------------------------------------------------------------------------
 HRESULT WaterRenderObjClass::generateIndexBuffer(Int sizeX, Int sizeY)
 {
+	if (!m_pDev)
+		return E_FAIL;
 	HRESULT hr;
 
 	//Will need SizeY-1 strips, each of length SizeX*2 (2 indices per strip segment).
@@ -635,20 +646,22 @@ void WaterRenderObjClass::ReleaseResources()
 	if (m_waterTrackSystem)
 		m_waterTrackSystem->ReleaseResources();
 
-	if (m_dwWavePixelShader)
-		m_pDev->DeletePixelShader(m_dwWavePixelShader);
+	if (m_pDev) {
+		if (m_dwWavePixelShader)
+			m_pDev->DeletePixelShader(m_dwWavePixelShader);
 
-	if (m_dwWaveVertexShader)
-		m_pDev->DeleteVertexShader(m_dwWaveVertexShader);
+		if (m_dwWaveVertexShader)
+			m_pDev->DeleteVertexShader(m_dwWaveVertexShader);
 
-	if (m_waterPixelShader)
-		m_pDev->DeletePixelShader(m_waterPixelShader);
+		if (m_waterPixelShader)
+			m_pDev->DeletePixelShader(m_waterPixelShader);
 
-	if (m_trapezoidWaterPixelShader)
-		m_pDev->DeletePixelShader(m_trapezoidWaterPixelShader);
+		if (m_trapezoidWaterPixelShader)
+			m_pDev->DeletePixelShader(m_trapezoidWaterPixelShader);
 
-	if (m_riverWaterPixelShader)
-		m_pDev->DeletePixelShader(m_riverWaterPixelShader);
+		if (m_riverWaterPixelShader)
+			m_pDev->DeletePixelShader(m_riverWaterPixelShader);
+	}
 
 	m_dwWavePixelShader=0;
 	m_dwWaveVertexShader=0;
@@ -1451,6 +1464,8 @@ Bool WaterRenderObjClass::getClippedWaterPlane(CameraClass *cam, AABoxClass *box
 //-------------------------------------------------------------------------------------------------
 void WaterRenderObjClass::drawSea(RenderInfoClass & rinfo)
 {
+	if (!m_pDev || !m_vertexBufferD3D || !m_indexBufferD3D)
+		return;
 	AABoxClass	seaBox;
 
 	if (!getClippedWaterPlane(&rinfo.Camera,&seaBox))
@@ -1901,9 +1916,8 @@ void WaterRenderObjClass::renderSkyBody(Matrix3D *mat)
 //-------------------------------------------------------------------------------------------------
 void WaterRenderObjClass::renderWaterMesh()
 {
-
-	if (!m_doWaterGrid)
-		return;	//the water grid is disabled.
+	if (!m_doWaterGrid || !m_pDev || !m_vertexBufferD3D || !m_indexBufferD3D)
+		return;	//the water grid is disabled or no D3D device.
 
 	//According to Nvidia there's a D3D bug that happens if you don't start with a
 	//new dynamic VB each frame - so we force a DISCARD by overflowing the counter.
@@ -2562,12 +2576,12 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 	if (TheWaterTransparency->m_additiveBlend)
 		Renderer::Set_Blend_Factors(RenderBlend_SrcAlpha, RenderBlend_One);
 
+#ifdef RTS_RENDERER_DX8
 	if (m_riverWaterPixelShader) DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_riverWaterPixelShader);
  	DWORD cull;
 	DX8Wrapper::_Get_D3D_Device8()->GetRenderState(D3DRS_CULLMODE, &cull);
 	DX8Wrapper::_Get_D3D_Device8()->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-
-
+#endif
 
 	if (wireframeForDebug) {
 		Renderer::Set_Fill_Mode(RenderFillMode_Wireframe);
@@ -2577,13 +2591,17 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 		Renderer::Set_Fill_Mode(RenderFillMode_Solid);
 	}
 
+#ifdef RTS_RENDERER_DX8
 	if (m_riverWaterPixelShader) DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(0);
+#endif
 
 	//restore blend mode to what W3D expects.
 	if (TheWaterTransparency->m_additiveBlend)
 		Renderer::Set_Blend_Factors(RenderBlend_One, RenderBlend_One);
 
+#ifdef RTS_RENDERER_DX8
 	DX8Wrapper::_Get_D3D_Device8()->SetRenderState(D3DRS_CULLMODE, cull);
+#endif
 
 
 }
@@ -2592,10 +2610,13 @@ void WaterRenderObjClass::setupFlatWaterShader()
 {
 
 	Renderer::Set_Texture(0,m_riverTexture);
-	if (!TheWaterTransparency->m_additiveBlend)
-		Renderer::Set_Shader(ShaderClass::_PresetAlphaShader);
-	else
-		Renderer::Set_Shader(ShaderClass::_PresetAdditiveShader);
+	ShaderClass waterShader = !TheWaterTransparency->m_additiveBlend
+		? ShaderClass::_PresetAlphaShader
+		: ShaderClass::_PresetAdditiveShader;
+#ifndef RTS_RENDERER_DX8
+	waterShader.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);
+#endif
+	Renderer::Set_Shader(waterShader);
 
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
 	Renderer::Set_Material(vmat);
@@ -2606,6 +2627,7 @@ void WaterRenderObjClass::setupFlatWaterShader()
 
 	Renderer::Apply_Render_State_Changes();	//force update of view and projection matrices
 
+#ifdef RTS_RENDERER_DX8
 	//Setup shroud to render in same pass as water
 	if (m_trapezoidWaterPixelShader)
 	{	if (TheTerrainRenderObject->getShroud())
@@ -2672,17 +2694,20 @@ void WaterRenderObjClass::setupFlatWaterShader()
 		DX8Wrapper::_Set_DX8_Transform(D3DTS_TEXTURE2, destMatrix);
 
 	}
-	m_pDev->SetTextureStageState( 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 1, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 1, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 2, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
-	m_pDev->SetTextureStageState( 2, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
+	if (m_pDev) {
+		m_pDev->SetTextureStageState( 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 1, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 1, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 2, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
+		m_pDev->SetTextureStageState( 2, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
+	}
 	if (m_trapezoidWaterPixelShader){
 		Vector4 reflFactor(REFLECTION_FACTOR, REFLECTION_FACTOR, REFLECTION_FACTOR, 1.0f);
 		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(0, &reflFactor, 1);
 		DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_trapezoidWaterPixelShader);
 	}
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2921,28 +2946,27 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 	}
 
 
+#ifdef RTS_RENDERER_DX8
  	DWORD cull;
 	DX8Wrapper::_Get_D3D_Device8()->GetRenderState(D3DRS_CULLMODE, &cull);
 	DX8Wrapper::_Get_D3D_Device8()->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-
-
+#endif
 
 	{
 		Renderer::Draw_Triangles(	0,rectangleCount*2, 0,	(rectangleCount+1)*2);//lorenzen thinks this is where to itereate the soft shoreline effect
 	}
 
-
-
-
 	if (false) {
 		Renderer::Set_Fill_Mode(RenderFillMode_Wireframe);
-		m_pDev->SetRenderState(D3DRS_ALPHABLENDENABLE , false);
+		if (m_pDev) m_pDev->SetRenderState(D3DRS_ALPHABLENDENABLE , false);
 		Renderer::Draw_Triangles(	0,rectangleCount*2, 0,	(rectangleCount+1)*2);
-		m_pDev->SetRenderState(D3DRS_ALPHABLENDENABLE , true);
+		if (m_pDev) m_pDev->SetRenderState(D3DRS_ALPHABLENDENABLE , true);
 		Renderer::Set_Fill_Mode(RenderFillMode_Solid);
 	}
 
+#ifdef RTS_RENDERER_DX8
 	if (m_riverWaterPixelShader) DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(0);
+#endif
 	//Restore alpha blend to default values since we may have changed them to feather edges.
 	if (!TheWaterTransparency->m_additiveBlend)
 	{	DX8Wrapper::Set_DX8_Render_State(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA );
@@ -2954,6 +2978,7 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 		DX8Wrapper::Set_DX8_Render_State(D3DRS_DESTBLEND, D3DBLEND_ONE );
 	}
 
+#ifdef RTS_RENDERER_DX8
 	if (TheTerrainRenderObject->getShroud())
 	{
 		if (m_trapezoidWaterPixelShader)
@@ -2978,6 +3003,7 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 		}
 	}
 	DX8Wrapper::_Get_D3D_Device8()->SetRenderState(D3DRS_CULLMODE, cull);
+#endif
 }
 
 

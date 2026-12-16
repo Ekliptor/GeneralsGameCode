@@ -1029,13 +1029,17 @@ void SurfaceClass::Copy(const unsigned char* other)
 void SurfaceClass::Copy(const Vector2i& min, const Vector2i& max, const unsigned char* other)
 {
 	if (!CpuPixels || !other) return;
+	const int x0 = std::max(0, min.I);
+	const int y0 = std::max(0, min.J);
+	const int x1 = std::min(static_cast<int>(CpuWidth), max.I);
+	const int y1 = std::min(static_cast<int>(CpuHeight), max.J);
+	const int dx = x1 - x0;
+	if (dx <= 0 || y1 <= y0) return;
 	const unsigned bpp = Surface_BPP(SurfaceFormat);
-	const int dx = max.I - min.I;
-	if (dx <= 0) return;
-	for (int y = min.J; y < max.J; ++y) {
-		unsigned char* dst = CpuPixels + y * CpuPitch + min.I * bpp;
-		const unsigned char* srcRow = other + (y * CpuWidth + min.I) * bpp;
-		std::memcpy(dst, srcRow, dx * bpp);
+	for (int y = y0; y < y1; ++y) {
+		unsigned char* dst = CpuPixels + y * CpuPitch + x0 * bpp;
+		const unsigned char* srcRow = other + (y * CpuWidth + x0) * bpp;
+		std::memcpy(dst, srcRow, static_cast<size_t>(dx) * bpp);
 	}
 	Upload_To_Associated_Texture(AssociatedTextureHandle, SurfaceFormat,
 	                             CpuPixels, CpuWidth, CpuHeight, CpuPitch);
@@ -1052,11 +1056,19 @@ void SurfaceClass::Copy(
 		Surface_Warn_Once("Copy(surface->surface) format mismatch");
 		return;
 	}
+	if (dstx >= CpuWidth || dsty >= CpuHeight ||
+	    srcx >= other->CpuWidth || srcy >= other->CpuHeight)
+		return;
+	const unsigned maxW = std::min(CpuWidth - dstx, other->CpuWidth - srcx);
+	const unsigned maxH = std::min(CpuHeight - dsty, other->CpuHeight - srcy);
+	const unsigned copyW = std::min(width, maxW);
+	const unsigned copyH = std::min(height, maxH);
+	if (copyW == 0 || copyH == 0) return;
 	const unsigned bpp = Surface_BPP(SurfaceFormat);
-	for (unsigned j = 0; j < height; ++j) {
+	for (unsigned j = 0; j < copyH; ++j) {
 		unsigned char* d = CpuPixels + (dsty + j) * CpuPitch + dstx * bpp;
 		const unsigned char* s = other->CpuPixels + (srcy + j) * other->CpuPitch + srcx * bpp;
-		std::memcpy(d, s, width * bpp);
+		std::memcpy(d, s, static_cast<size_t>(copyW) * bpp);
 	}
 	Upload_To_Associated_Texture(AssociatedTextureHandle, SurfaceFormat,
 	                             CpuPixels, CpuWidth, CpuHeight, CpuPitch);

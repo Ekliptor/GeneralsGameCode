@@ -45,6 +45,7 @@ target_link_libraries(corei_bgfx PUBLIC
     corei_always_no_pch
     core_wwlib    # Targa writer for BgfxScreenshotCallback::screenShot().
 )
+target_link_libraries(corei_bgfx PRIVATE stb)
 
 # Phase 5i — BgfxBootstrap queries SDL_GetWindowSizeInPixels so it can pass
 # the real back-buffer pixel size to bgfx::init on Retina / fullscreen
@@ -53,6 +54,7 @@ target_link_libraries(corei_bgfx PUBLIC
 # Windows build still uses the Win32 platform and has no SDL at all.
 if(RTS_PLATFORM_LOWER STREQUAL "sdl")
     target_link_libraries(corei_bgfx PUBLIC SDL3::SDL3)
+    target_compile_definitions(corei_bgfx PRIVATE RTS_PLATFORM_SDL=1)
 endif()
 
 # Phase 5e — compile the smoke-triangle .sc shaders into C headers with the
