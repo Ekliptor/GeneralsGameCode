@@ -243,16 +243,18 @@ if(RTS_VIDEO_LOWER STREQUAL "bink")
     target_link_libraries(corei_gameenginedevice_public INTERFACE deps_bink)
 elseif(RTS_VIDEO_LOWER STREQUAL "ffmpeg")
     target_sources(corei_gameenginedevice_private INTERFACE
-        Include/VideoDevice/FFmpeg/FFmpegFile.h
         Include/VideoDevice/FFmpeg/FFmpegVideoPlayer.h
-        Source/VideoDevice/FFmpeg/FFmpegFile.cpp
         Source/VideoDevice/FFmpeg/FFmpegVideoPlayer.cpp
     )
 endif()
 
-# FFmpeg libs — required when RTS_VIDEO=ffmpeg OR when the OpenAL audio backend
-# depends on libav for sample decoding (see cmake/openal.cmake).
+# FFmpeg libs & FFmpegFile — required when RTS_VIDEO=ffmpeg OR when the OpenAL
+# audio backend depends on libav for sample decoding (see cmake/openal.cmake).
 if(RTS_VIDEO_LOWER STREQUAL "ffmpeg" OR RTS_AUDIO_NEEDS_FFMPEG)
+    target_sources(corei_gameenginedevice_private INTERFACE
+        Include/VideoDevice/FFmpeg/FFmpegFile.h
+        Source/VideoDevice/FFmpeg/FFmpegFile.cpp
+    )
     target_include_directories(corei_gameenginedevice_private INTERFACE ${FFMPEG_INCLUDE_DIRS})
     target_link_directories(corei_gameenginedevice_private INTERFACE ${FFMPEG_LIBRARY_DIRS})
     target_link_libraries(corei_gameenginedevice_private INTERFACE ${FFMPEG_LIBRARIES})

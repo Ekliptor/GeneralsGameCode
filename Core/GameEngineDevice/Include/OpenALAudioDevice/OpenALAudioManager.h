@@ -41,8 +41,21 @@
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
 
-#include <AL/al.h>
-#include <AL/alc.h>
+#if defined(__has_include)
+#  if __has_include(<AL/al.h>)
+#    include <AL/al.h>
+#    include <AL/alc.h>
+#  elif __has_include(<OpenAL/al.h>)
+#    include <OpenAL/al.h>
+#    include <OpenAL/alc.h>
+#  else
+#    include <al.h>
+#    include <alc.h>
+#  endif
+#else
+#  include <AL/al.h>
+#  include <AL/alc.h>
+#endif
 
 #include <list>
 #include <vector>
@@ -78,6 +91,7 @@ public:
 	virtual void pauseAmbient(Bool shouldPause) override;
 
 	virtual void killAudioEventImmediately(AudioHandle audioEvent) override;
+	virtual Bool isCurrentlyPlaying(AudioHandle handle) override;
 
 	// Music
 	virtual AsciiString nextMusicTrack() override;
@@ -156,6 +170,7 @@ protected:
 		Bool                              paused       = FALSE;
 		Bool                              positional   = FALSE; // 3D world-anchored; update AL_POSITION every frame
 		Bool                              wantsPortion = FALSE; // event has attack/decay sounds; advance on STOP
+		Bool                              requestStop  = FALSE; // graceful stop requested; skip further loops and play decay
 	};
 
 	// Called from update(); separate helpers mirror MilesAudioManager.
@@ -263,11 +278,13 @@ protected:
 class OpenALAudioManagerNull : public OpenALAudioManager
 {
 public:
+	virtual void init() override { AudioManager::init(); }
 	virtual void openDevice() override {}
 	virtual void closeDevice() override {}
 	virtual void* getDevice() override { return nullptr; }
 	virtual void* getVideoAudioStreamHandle() override { return nullptr; }
 	virtual void releaseVideoAudioStreamHandle() override {}
 	virtual void setDeviceListenerPosition() override {}
+	virtual Bool isCurrentlyPlaying(AudioHandle) override { return FALSE; }
 	virtual Real getFileLengthMS(AsciiString strToLoad) const override;
 };

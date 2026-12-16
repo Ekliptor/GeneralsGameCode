@@ -27,16 +27,13 @@
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/AudioSettings.h"
 #include "Common/FileSystem.h"
-#include "Common/File.h"
+#include "Common/file.h"
 #include "Common/GameAudio.h"
 #include "Common/GameCommon.h"
+#include "Common/GlobalData.h"
+#include "VideoDevice/FFmpeg/FFmpegFile.h"
 
 #include <cstdio>
-
-extern "C" {
-	#include <libavcodec/avcodec.h>
-	#include <libavformat/avformat.h>
-}
 
 OpenALAudioManager::OpenALAudioManager()
 	: m_device(nullptr)
@@ -72,13 +69,18 @@ void OpenALAudioManager::postProcessLoad()
 
 void OpenALAudioManager::reset()
 {
-	AudioManager::reset();
-	// Stop everything that was playing under the previous ruleset; the next
-	// addAudioEvent call from the game will repopulate.
+	// Stop everything that was playing under the previous ruleset and flush
+	// pending requests BEFORE removing level-specific AudioEventInfos so no
+	// live or queued event holds a dangling AudioEventInfo pointer.
 	stopOrFadeByAffect(AudioAffect_All);
+	removeAllAudioRequests();
+	removeLevelSpecificAudioEventInfos();
+	m_musicCompletions.clear();
+	m_currentMusicTrackName.clear();
 	if (m_videoAudioStream) {
 		m_videoAudioStream->reset();
 	}
+	AudioManager::reset();
 }
 
 void OpenALAudioManager::update()
@@ -94,6 +96,9 @@ void OpenALAudioManager::update()
 void OpenALAudioManager::openDevice()
 {
 	if (m_device != nullptr) {
+		return;
+	}
+	if (TheGlobalData && !TheGlobalData->m_audioOn) {
 		return;
 	}
 
@@ -143,6 +148,11 @@ void OpenALAudioManager::openDevice()
 	if (m_fileCache == nullptr) {
 		m_fileCache = new OpenALAudioFileCache();
 	}
+	if (const AudioSettings* settings = getAudioSettings()) {
+		if (settings->m_maxCacheSize > 0) {
+			m_fileCache->setMaxSize(settings->m_maxCacheSize);
+		}
+	}
 }
 
 void OpenALAudioManager::closeDevice()
@@ -150,6 +160,7 @@ void OpenALAudioManager::closeDevice()
 	// Stop everything first so no source is referencing a buffer the cache is
 	// about to alDeleteBuffers.
 	stopOrFadeByAffect(AudioAffect_All);
+	removeAllAudioRequests();
 
 	// Finalize any entries still hanging around (stopOrFadeByAffect only
 	// alSourceStop's them; the playing lists still own the PlayingAudio).
@@ -159,6 +170,8 @@ void OpenALAudioManager::closeDevice()
 		finalizeEntry(m_playingMusic, m_playingMusic.begin());
 	while (!m_playingSpeech.empty())
 		finalizeEntry(m_playingSpeech, m_playingSpeech.begin());
+	m_musicCompletions.clear();
+	m_currentMusicTrackName.clear();
 
 	if (m_videoAudioStream) {
 		delete m_videoAudioStream;
@@ -280,8 +293,12 @@ void OpenALAudioManager::setDeviceListenerPosition()
 
 void* OpenALAudioManager::getVideoAudioStreamHandle()
 {
+	if (m_context == nullptr) {
+		return nullptr;
+	}
 	if (m_videoAudioStream == nullptr) {
 		m_videoAudioStream = new OpenALAudioStream();
+		m_videoAudioStream->setVolume(m_speechVolume);
 	}
 	return m_videoAudioStream;
 }
@@ -307,20 +324,22 @@ ALenum OpenALAudioManager::getALFormat(Int numChannels, Int bitsPerSample)
 
 Real OpenALAudioManager::getFileLengthMS(AsciiString strToLoad) const
 {
-	if (strToLoad.isEmpty()) {
+	if (strToLoad.isEmpty() || TheFileSystem == nullptr) {
 		return 0.0f;
 	}
 
-	AVFormatContext* fmt = nullptr;
-	if (avformat_open_input(&fmt, strToLoad.str(), nullptr, nullptr) != 0) {
+	File* file = TheFileSystem->openFile(strToLoad.str(), File::READ | File::BINARY | File::STREAMING);
+	if (file == nullptr) {
 		return 0.0f;
 	}
-	Real lengthMS = 0.0f;
-	if (avformat_find_stream_info(fmt, nullptr) >= 0 && fmt->duration > 0) {
-		lengthMS = static_cast<Real>(fmt->duration) * 1000.0f / static_cast<Real>(AV_TIME_BASE);
+
+	// FFmpegFile takes ownership of `file` and closes it in its destructor,
+	// reading transparently from both loose files and .big archives.
+	FFmpegFile ffmpeg;
+	if (!ffmpeg.open(file)) {
+		return 0.0f;
 	}
-	avformat_close_input(&fmt);
-	return lengthMS;
+	return ffmpeg.getDurationMS();
 }
 
 Real OpenALAudioManagerNull::getFileLengthMS(AsciiString strToLoad) const
@@ -465,6 +484,9 @@ OpenALAudioManager::finalizeEntry(std::list<PlayingAudio*>& list,
 {
 	PlayingAudio* pa = *it;
 	if (pa) {
+		if (pa->type == AT_Streaming && pa->event && pa->event->getUninterruptible()) {
+			setDisallowSpeech(FALSE);
+		}
 		if (pa->source != 0) {
 			alSourceStop(pa->source);
 			alSourcei(pa->source, AL_BUFFER, 0);
@@ -489,6 +511,7 @@ AsciiString OpenALAudioManager::filenameForPortion(AudioEventRTS* event) const
 	{
 		case PP_Attack: return event->getAttackFilename();
 		case PP_Decay:  return event->getDecayFilename();
+		case PP_Done:   return AsciiString::TheEmptyString;
 		case PP_Sound:
 		default:        return event->getFilename();
 	}
@@ -540,12 +563,13 @@ void OpenALAudioManager::playAudioEvent(RefCountPtr<DynamicAudioEventRTS> event)
 	alSourceStop(source);
 	alSourcei(source, AL_BUFFER, static_cast<ALint>(buffer));
 	const Bool isLoopControl = BitIsSet(info->m_control, AC_LOOP);
-	// Hard-loop the AL source only if the event is a permanent loop (loopCount
-	// == 0 with AC_LOOP) AND has no attack/decay portion to transition to.
-	// Otherwise we drive loops and portion transitions from handleSourceStopped.
+	// Hard-loop the AL source only for non-music permanent loops (loopCount == 0
+	// with AC_LOOP) that have no attack/decay portions. Music stays AL_FALSE so
+	// processPlayingList sees AL_STOPPED, increments m_musicCompletions, and
+	// replays cleanly.
 	const Bool hasPortions = !event->getAttackFilename().isEmpty()
 		|| !event->getDecayFilename().isEmpty();
-	const Bool permanentLoop = isLoopControl && info->m_loopCount == 0 && !hasPortions;
+	const Bool permanentLoop = (type != AT_Music) && isLoopControl && info->m_loopCount == 0 && !hasPortions;
 	alSourcei(source, AL_LOOPING, permanentLoop ? AL_TRUE : AL_FALSE);
 	alSourcef(source, AL_PITCH, event->getPitchShift() > 0.0f ? event->getPitchShift() : 1.0f);
 
@@ -554,10 +578,10 @@ void OpenALAudioManager::playAudioEvent(RefCountPtr<DynamicAudioEventRTS> event)
 	pa->buffer       = buffer;
 	pa->event        = event;
 	pa->type         = type;
-	pa->affect       = affectFor(type);
-	pa->paused       = FALSE;
 	pa->positional   = event->isPositionalAudio() && type == AT_SoundEffect;
-	pa->wantsPortion = hasPortions || (isLoopControl && info->m_loopCount != 0);
+	pa->affect       = pa->positional ? AudioAffect_Sound3D : affectFor(type);
+	pa->paused       = FALSE;
+	pa->wantsPortion = hasPortions || isLoopControl;
 
 	if (pa->positional) {
 		alSourcei(source, AL_SOURCE_RELATIVE, AL_FALSE);
@@ -578,12 +602,21 @@ void OpenALAudioManager::playAudioEvent(RefCountPtr<DynamicAudioEventRTS> event)
 
 	applyVolume(pa);
 
+	(void)alGetError();
 	alSourcePlay(source);
 
 	const ALenum err = alGetError();
 	if (err != AL_NO_ERROR) {
 		DEBUG_LOG(("OpenALAudioManager: alSourcePlay failed (0x%x) for '%s'",
 			err, path.str()));
+		alSourceStop(source);
+		alSourcei(source, AL_BUFFER, 0);
+		if (source != m_musicSource) {
+			m_sourcePool.push_back(source);
+		}
+		m_fileCache->closeBuffer(buffer);
+		delete pa;
+		return;
 	}
 
 	if (type == AT_Music) {
@@ -674,12 +707,19 @@ Bool OpenALAudioManager::handleSourceStopped(PlayingAudio* pa)
 	const AudioEventInfo* info = ev->getAudioEventInfo();
 	if (info == nullptr) return FALSE;
 
-	const Bool hasFiniteLoopCount = BitIsSet(info->m_control, AC_LOOP) && info->m_loopCount != 0;
+	const PortionToPlay curPortion = ev->getNextPlayPortion();
+	const Bool isLoopControl = BitIsSet(info->m_control, AC_LOOP);
 
-	// Finite-loop events (loopCount > 0) want to replay the same buffer until
-	// the count hits zero. AL_LOOPING is off for these (see playAudioEvent),
-	// so we manage it here.
-	if (hasFiniteLoopCount) {
+	// When in the main PP_Sound portion and NOT stopping gracefully:
+	// - Infinite loops (loopCount == 0): replay the main sound (music tracks
+	//   increment m_musicCompletions before calling handleSourceStopped).
+	// - Finite loops (loopCount > 0): decrement and replay while loops remain.
+	if (curPortion == PP_Sound && !pa->requestStop && isLoopControl) {
+		if (info->m_loopCount == 0) {
+			alSourceRewind(pa->source);
+			alSourcePlay(pa->source);
+			return TRUE;
+		}
 		ev->decreaseLoopCount();
 		if (ev->hasMoreLoops()) {
 			alSourceRewind(pa->source);
@@ -688,10 +728,15 @@ Bool OpenALAudioManager::handleSourceStopped(PlayingAudio* pa)
 		}
 	}
 
-	// Attack/Sound/Decay transitions: advance to the next portion, swap the
-	// buffer on the existing source, and kick it again.
+	// Attack → Sound → Decay → Done transitions.
 	if (pa->wantsPortion) {
-		ev->advanceNextPlayPortion();
+		if (pa->requestStop && curPortion == PP_Attack) {
+			// Stopping during attack skips straight to decay (if any).
+			ev->setNextPlayPortion(!ev->getDecayFilename().isEmpty() ? PP_Decay : PP_Done);
+		} else {
+			ev->advanceNextPlayPortion();
+		}
+
 		if (ev->getNextPlayPortion() != PP_Done) {
 			const AsciiString next = filenameForPortion(ev);
 			if (!next.isEmpty() && m_fileCache != nullptr) {
@@ -699,6 +744,12 @@ Bool OpenALAudioManager::handleSourceStopped(PlayingAudio* pa)
 				if (nextBuf != 0) {
 					alSourceStop(pa->source);
 					alSourcei(pa->source, AL_BUFFER, static_cast<ALint>(nextBuf));
+					const Bool hardLoopNext = (pa->type != AT_Music)
+						&& (ev->getNextPlayPortion() == PP_Sound)
+						&& !pa->requestStop
+						&& isLoopControl && info->m_loopCount == 0
+						&& ev->getDecayFilename().isEmpty();
+					alSourcei(pa->source, AL_LOOPING, hardLoopNext ? AL_TRUE : AL_FALSE);
 					m_fileCache->closeBuffer(pa->buffer);
 					pa->buffer = nextBuf;
 					applyVolume(pa);
@@ -726,10 +777,22 @@ void OpenALAudioManager::processPlayingList()
 			}
 
 			// If the event's owner died (unit destroyed, drawable removed),
-			// stop the sound. Matches MilesAudioManager.cpp:2305-2308.
-			if (pa->event && pa->event->isDead()) {
-				it = finalizeEntry(list, it);
-				continue;
+			// transition to decay if present, otherwise stop immediately.
+			if (pa->event && pa->event->isDead() && !pa->requestStop) {
+				if (!pa->event->getDecayFilename().isEmpty()
+					&& pa->event->getNextPlayPortion() != PP_Decay)
+				{
+					pa->requestStop = TRUE;
+					alSourcei(pa->source, AL_LOOPING, AL_FALSE);
+					alSourceStop(pa->source);
+					if (!handleSourceStopped(pa)) {
+						it = finalizeEntry(list, it);
+						continue;
+					}
+				} else {
+					it = finalizeEntry(list, it);
+					continue;
+				}
 			}
 
 			if (pa->paused) {
@@ -743,11 +806,6 @@ void OpenALAudioManager::processPlayingList()
 				if (handleSourceStopped(pa)) {
 					++it;
 				} else {
-					// Releasing uninterruptible speech? Clear the disallow flag.
-					if (pa->type == AT_Streaming && pa->event
-						&& pa->event->getUninterruptible()) {
-						setDisallowSpeech(FALSE);
-					}
 					it = finalizeEntry(list, it);
 				}
 				continue;
@@ -791,12 +849,12 @@ void OpenALAudioManager::processPlayingList()
 		ALint state = 0;
 		alGetSourcei(pa->source, AL_SOURCE_STATE, &state);
 		if (state == AL_STOPPED) {
+			if (pa->event) {
+				++m_musicCompletions[pa->event->getEventName()];
+			}
 			if (handleSourceStopped(pa)) {
 				++it;
 				continue;
-			}
-			if (pa->event) {
-				++m_musicCompletions[pa->event->getEventName()];
 			}
 			it = finalizeEntry(m_playingMusic, it);
 			continue;
@@ -812,12 +870,41 @@ void OpenALAudioManager::processPlayingList()
 
 void OpenALAudioManager::stopAudioByHandle(AudioHandle handle, Bool immediate)
 {
-	(void)immediate;
+	if (handle == AHSV_StopTheMusic || handle == AHSV_StopTheMusicFade) {
+		stopOrFadeByAffect(AudioAffect_Music);
+		return;
+	}
+
+	// Also cancel any still-queued AR_Play requests for this handle so a
+	// delayed sound that was stopped before firing never starts later.
+	for (auto it = m_audioRequests.begin(); it != m_audioRequests.end(); ) {
+		AudioRequest* req = *it;
+		if (req && req->m_request == AR_Play && req->m_pendingEvent
+			&& req->m_pendingEvent->getPlayingHandle() == handle)
+		{
+			releaseAudioRequest(req);
+			it = m_audioRequests.erase(it);
+		} else {
+			++it;
+		}
+	}
+
 	auto walk = [&](std::list<PlayingAudio*>& list) {
 		for (auto it = list.begin(); it != list.end(); ++it) {
 			PlayingAudio* pa = *it;
 			if (pa && pa->event && pa->event->getPlayingHandle() == handle) {
-				finalizeEntry(list, it);
+				if (!immediate && !pa->event->getDecayFilename().isEmpty()
+					&& pa->event->getNextPlayPortion() != PP_Decay)
+				{
+					pa->requestStop = TRUE;
+					alSourcei(pa->source, AL_LOOPING, AL_FALSE);
+					alSourceStop(pa->source);
+					if (!handleSourceStopped(pa)) {
+						finalizeEntry(list, it);
+					}
+				} else {
+					finalizeEntry(list, it);
+				}
 				return true;
 			}
 		}
@@ -826,6 +913,30 @@ void OpenALAudioManager::stopAudioByHandle(AudioHandle handle, Bool immediate)
 	if (walk(m_playingSounds)) return;
 	if (walk(m_playingMusic)) return;
 	walk(m_playingSpeech);
+}
+
+Bool OpenALAudioManager::isCurrentlyPlaying(AudioHandle handle)
+{
+	if (handle == AHSV_NoSound) return FALSE;
+	auto checkList = [handle](const std::list<PlayingAudio*>& list) -> Bool {
+		for (const PlayingAudio* pa : list) {
+			if (pa && pa->event && pa->event->getPlayingHandle() == handle) {
+				return TRUE;
+			}
+		}
+		return FALSE;
+	};
+	if (checkList(m_playingSounds)) return TRUE;
+	if (checkList(m_playingMusic))  return TRUE;
+	if (checkList(m_playingSpeech)) return TRUE;
+	for (const AudioRequest* req : m_audioRequests) {
+		if (req && req->m_request == AR_Play && req->m_pendingEvent
+			&& req->m_pendingEvent->getPlayingHandle() == handle)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 void OpenALAudioManager::pauseAudioByHandle(AudioHandle handle)
@@ -1028,6 +1139,9 @@ void OpenALAudioManager::setVolume(Real volume, AudioAffect whichToAffect)
 	walk(m_playingSounds);
 	walk(m_playingMusic);
 	walk(m_playingSpeech);
+	if (m_videoAudioStream && (whichToAffect & AudioAffect_Speech)) {
+		m_videoAudioStream->setVolume(m_speechVolume);
+	}
 }
 
 void OpenALAudioManager::setListenerPosition(const Coord3D* newListenerPos, const Coord3D* newListenerOrientation)
@@ -1095,24 +1209,61 @@ Bool OpenALAudioManager::doesViolateLimit(AudioEventRTS* event) const
 	const AudioEventInfo* info = event->getAudioEventInfo();
 	if (info == nullptr || info->m_limit <= 0) return FALSE;
 
-	const Int count = countEventName(event->getEventName());
+	Int count = 0;
+	AudioHandle oldestHandle = AHSV_NoSound;
+	auto scanList = [&](const std::list<PlayingAudio*>& list) {
+		for (const PlayingAudio* pa : list) {
+			if (pa && pa->event && pa->event->getEventName() == event->getEventName()) {
+				if (count == 0) {
+					oldestHandle = pa->event->getPlayingHandle();
+				}
+				++count;
+			}
+		}
+	};
+	scanList(m_playingSounds);
+	scanList(m_playingMusic);
+	scanList(m_playingSpeech);
+	for (const AudioRequest* req : m_audioRequests) {
+		if (req && req->m_request == AR_Play && req->m_pendingEvent
+			&& req->m_pendingEvent->getEventName() == event->getEventName())
+		{
+			if (count == 0) {
+				oldestHandle = req->m_pendingEvent->getPlayingHandle();
+			}
+			++count;
+		}
+	}
+
 	if (count < info->m_limit) return FALSE;
 
 	// AC_INTERRUPT means "over-limit is OK as long as I kill the oldest one".
-	// The actual kill happens in the caller; we just signal non-violation.
+	// Record oldestHandle so SoundManager::canPlayNow kills it before playing.
 	if (BitIsSet(info->m_control, AC_INTERRUPT)) {
+		if (oldestHandle != AHSV_NoSound) {
+			event->setHandleToKill(oldestHandle);
+		}
 		return FALSE;
 	}
 	return TRUE;
 }
 
+static AudioPriority effectiveAudioPriority(const AudioEventRTS* ev)
+{
+	if (ev == nullptr) return AP_LOWEST;
+	if (const AudioEventInfo* info = ev->getAudioEventInfo()) {
+		return info->m_priority;
+	}
+	return ev->getAudioPriority();
+}
+
 Bool OpenALAudioManager::isPlayingLowerPriority(AudioEventRTS* event) const
 {
 	if (event == nullptr) return FALSE;
-	const AudioPriority myPriority = event->getAudioPriority();
+	const AudioPriority myPriority = effectiveAudioPriority(event);
 	auto walk = [&](const std::list<PlayingAudio*>& list) {
 		for (const PlayingAudio* pa : list) {
-			if (pa && pa->event && pa->event->getAudioPriority() < myPriority) {
+			if (pa && pa->event && effectiveAudioPriority(pa->event.Peek()) < myPriority) {
 				return true;
 			}
 		}
@@ -1136,7 +1287,7 @@ void OpenALAudioManager::killLowestPrioritySoundImmediately()
 			PlayingAudio* pa = *it;
 			if (!pa || !pa->event) continue;
 			if (!victim
-				|| pa->event->getAudioPriority() < victim->event->getAudioPriority())
+				|| effectiveAudioPriority(pa->event.Peek()) < effectiveAudioPriority(victim->event.Peek()))
 			{
 				victim = pa;
 				victimList = &list;

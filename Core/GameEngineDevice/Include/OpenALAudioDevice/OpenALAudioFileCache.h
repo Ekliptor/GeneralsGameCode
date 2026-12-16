@@ -26,7 +26,20 @@
 #include "Common/AsciiString.h"
 #include "Common/STLTypedefs.h"
 
-#include <AL/al.h>
+#if defined(__has_include)
+#  if __has_include(<AL/al.h>)
+#    include <AL/al.h>
+#  elif __has_include(<OpenAL/al.h>)
+#    include <OpenAL/al.h>
+#  else
+#    include <al.h>
+#  endif
+#else
+#  include <AL/al.h>
+#endif
+
+#include <cstddef>
+#include <cstdint>
 
 class OpenALAudioFileCache
 {
@@ -36,6 +49,9 @@ public:
 
 	OpenALAudioFileCache(const OpenALAudioFileCache&) = delete;
 	OpenALAudioFileCache& operator=(const OpenALAudioFileCache&) = delete;
+
+	// Configure maximum decoded PCM byte budget for cached buffers.
+	void setMaxSize(UnsignedInt maxSize) { m_maxSize = maxSize; }
 
 	// Returns an ALuint buffer handle for the decoded contents of `path`. On
 	// first call per path, opens the file via TheFileSystem, decodes to PCM16
@@ -59,9 +75,16 @@ private:
 	struct Entry
 	{
 		AsciiString  path;
-		ALuint       buffer;
-		Int          refCount;
+		ALuint       buffer   = 0;
+		Int          refCount = 0;
+		size_t       byteSize = 0;
+		uint64_t     lastUsed = 0;
 	};
 
+	void evictIfNeeded(size_t incomingBytes);
+
 	std::vector<Entry> m_entries;
+	size_t             m_maxSize           = 64u * 1024u * 1024u; // 64 MiB default budget
+	size_t             m_currentlyUsedSize = 0;
+	uint64_t           m_lruTick           = 0;
 };

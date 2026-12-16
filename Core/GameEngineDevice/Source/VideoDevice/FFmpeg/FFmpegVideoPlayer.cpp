@@ -30,6 +30,7 @@
 //         Includes
 //----------------------------------------------------------------------------
 
+#include "Precompiled/PreRTS.h"
 #include "Lib/BaseType.h"
 #include "VideoDevice/FFmpeg/FFmpegVideoPlayer.h"
 #include "Common/AudioAffect.h"
@@ -141,7 +142,9 @@ void	FFmpegVideoPlayer::init()
 
 void FFmpegVideoPlayer::deinit()
 {
-	TheAudio->releaseVideoAudioStreamHandle();
+	if (TheAudio) {
+		TheAudio->releaseVideoAudioStreamHandle();
+	}
 	VideoPlayer::deinit();
 }
 
@@ -269,11 +272,28 @@ VideoStreamInterface*	FFmpegVideoPlayer::load( AsciiString movieTitle )
 //============================================================================
 void FFmpegVideoPlayer::notifyVideoPlayerOfNewProvider( Bool nowHasValid )
 {
+	if (!TheAudio) {
+		return;
+	}
 	if (!nowHasValid) {
 		TheAudio->releaseVideoAudioStreamHandle();
 	} else {
 		primeVideoAudio();
 	}
+}
+
+void FFmpegVideoPlayer::setVolume( Real volume )
+{
+#if RTS_AUDIO_OPENAL
+	if (TheAudio) {
+		OpenALAudioStream* audioStream = static_cast<OpenALAudioStream*>(TheAudio->getVideoAudioStreamHandle());
+		if (audioStream) {
+			audioStream->setVolume(volume);
+		}
+	}
+#else
+	(void)volume;
+#endif
 }
 
 //============================================================================
@@ -284,8 +304,19 @@ void FFmpegVideoPlayer::notifyVideoPlayerOfNewProvider( Bool nowHasValid )
 //============================================================================
 void FFmpegVideoPlayer::primeVideoAudio()
 {
-	(void)TheAudio->getVideoAudioStreamHandle();
+	if (TheAudio) {
+		(void)TheAudio->getVideoAudioStreamHandle();
+	}
 }
+
+namespace {
+UnsignedInt64 steadyNowMs()
+{
+	return static_cast<UnsignedInt64>(
+		std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+} // namespace
 
 //============================================================================
 // FFmpegVideoStream::FFmpegVideoStream
@@ -293,28 +324,34 @@ void FFmpegVideoPlayer::primeVideoAudio()
 
 FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file)
 : m_ffmpegFile(file)
+, m_memFile(nullptr)
 {
 	m_ffmpegFile->setFrameCallback(onFrame);
 	m_ffmpegFile->setUserData(this);
 
 #if RTS_AUDIO_OPENAL
-	// Release the audio handle if it's already in use
-	OpenALAudioStream* audioStream = (OpenALAudioStream*)TheAudio->getVideoAudioStreamHandle();
-	audioStream->reset();
+	OpenALAudioStream* audioStream = TheAudio
+		? static_cast<OpenALAudioStream*>(TheAudio->getVideoAudioStreamHandle())
+		: nullptr;
+	if (audioStream) {
+		audioStream->reset();
+	}
 #endif
 
 	// Decode until we have our first video frame
 	while (m_good && m_gotFrame == false)
 		m_good = m_ffmpegFile->decodePacket();
 
- #if RTS_AUDIO_OPENAL
+#if RTS_AUDIO_OPENAL
 	// Start audio playback. bufferData() also self-starts the source when it
 	// isn't already playing, so this is belt-and-suspenders for the case where
 	// the first packet was video and no audio has been queued yet.
-	audioStream->play();
+	if (audioStream) {
+		audioStream->play();
+	}
 #endif
 
-	m_startTime = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+	m_startTime = steadyNowMs();
 }
 
 //============================================================================
@@ -323,6 +360,11 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file)
 
 FFmpegVideoStream::~FFmpegVideoStream()
 {
+#if RTS_AUDIO_OPENAL
+	if (TheAudio) {
+		TheAudio->releaseVideoAudioStreamHandle();
+	}
+#endif
 	swr_free(&m_swrContext);
 	av_freep(&m_audioBuffer);
 	av_frame_free(&m_frame);
@@ -332,6 +374,7 @@ FFmpegVideoStream::~FFmpegVideoStream()
 
 void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type, void *user_data)
 {
+	(void)stream_idx;
 	FFmpegVideoStream *videoStream = static_cast<FFmpegVideoStream *>(user_data);
 	if (stream_type == AVMEDIA_TYPE_VIDEO) {
 		av_frame_free(&videoStream->m_frame);
@@ -340,12 +383,21 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 	}
 #if RTS_AUDIO_OPENAL
 	else if (stream_type == AVMEDIA_TYPE_AUDIO) {
-		OpenALAudioStream* audioStream = (OpenALAudioStream*)TheAudio->getVideoAudioStreamHandle();
+		if (!TheAudio) {
+			return;
+		}
+		OpenALAudioStream* audioStream = static_cast<OpenALAudioStream*>(TheAudio->getVideoAudioStreamHandle());
+		if (!audioStream) {
+			return;
+		}
 		audioStream->update();
 
 		const AVSampleFormat inFmt = static_cast<AVSampleFormat>(frame->format);
 		const int inCh   = frame->ch_layout.nb_channels;
 		const int inRate = frame->sample_rate;
+		if (inCh <= 0 || inRate <= 0 || frame->nb_samples <= 0) {
+			return;
+		}
 
 		// OpenAL only speaks mono/stereo 8/16-bit PCM. Any source layout wider
 		// than stereo (e.g. 5.1 on the Sizzle intro) has to be downmixed — feeding
@@ -362,10 +414,21 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 			|| videoStream->m_swrInRate     != inRate)
 		{
 			swr_free(&videoStream->m_swrContext);
+			AVChannelLayout inLayout = {};
+			const AVChannelLayout* srcLayout = &frame->ch_layout;
+			Bool ownInLayout = FALSE;
+			if (frame->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) {
+				av_channel_layout_default(&inLayout, inCh);
+				srcLayout = &inLayout;
+				ownInLayout = TRUE;
+			}
 			const int swrErr = swr_alloc_set_opts2(&videoStream->m_swrContext,
-				&outLayout,        AV_SAMPLE_FMT_S16, inRate,
-				&frame->ch_layout, inFmt,             inRate,
+				&outLayout, AV_SAMPLE_FMT_S16, inRate,
+				srcLayout,  inFmt,             inRate,
 				0, nullptr);
+			if (ownInLayout) {
+				av_channel_layout_uninit(&inLayout);
+			}
 			if (swrErr < 0 || videoStream->m_swrContext == nullptr
 				|| swr_init(videoStream->m_swrContext) < 0)
 			{
@@ -385,11 +448,12 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 		if (outSize <= 0) {
 			return;
 		}
-		videoStream->m_audioBuffer = static_cast<uint8_t*>(av_realloc(videoStream->m_audioBuffer, outSize));
-		if (videoStream->m_audioBuffer == nullptr) {
+		uint8_t* newBuf = static_cast<uint8_t*>(av_realloc(videoStream->m_audioBuffer, outSize));
+		if (newBuf == nullptr) {
 			DEBUG_LOG(("Failed to allocate audio buffer"));
 			return;
 		}
+		videoStream->m_audioBuffer = newBuf;
 
 		uint8_t* outPtrs[1] = { videoStream->m_audioBuffer };
 		const int converted = swr_convert(videoStream->m_swrContext,
@@ -414,8 +478,12 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 void FFmpegVideoStream::update()
 {
 #if RTS_AUDIO_OPENAL
-	OpenALAudioStream* audioStream = (OpenALAudioStream*)TheAudio->getVideoAudioStreamHandle();
-	audioStream->play();
+	if (TheAudio) {
+		OpenALAudioStream* audioStream = static_cast<OpenALAudioStream*>(TheAudio->getVideoAudioStreamHandle());
+		if (audioStream) {
+			audioStream->play();
+		}
+	}
 #endif
 }
 
@@ -425,8 +493,8 @@ void FFmpegVideoStream::update()
 
 Bool FFmpegVideoStream::isFrameReady()
 {
-	uint64_t time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-	return (time - m_startTime) >= m_ffmpegFile->getFrameTime() * frameIndex();
+	const UnsignedInt64 now = steadyNowMs();
+	return (now >= m_startTime) && ((now - m_startTime) >= static_cast<UnsignedInt64>(m_ffmpegFile->getFrameTime()) * static_cast<UnsignedInt64>(frameIndex()));
 }
 
 //============================================================================
@@ -444,15 +512,13 @@ void FFmpegVideoStream::frameDecompress()
 
 void FFmpegVideoStream::frameRender( VideoBuffer *buffer )
 {
-	if (buffer == nullptr) {
+	if (buffer == nullptr || m_frame == nullptr || m_frame->data[0] == nullptr) {
 		return;
 	}
 
-	if (m_frame == nullptr) {
-		return;
-	}
-
-	if (m_frame->data == nullptr) {
+	const int srcW = m_frame->width  > 0 ? m_frame->width  : width();
+	const int srcH = m_frame->height > 0 ? m_frame->height : height();
+	if (srcW <= 0 || srcH <= 0 || buffer->width() == 0 || buffer->height() == 0) {
 		return;
 	}
 
@@ -460,7 +526,8 @@ void FFmpegVideoStream::frameRender( VideoBuffer *buffer )
 
 	switch (buffer->format()) {
 		case VideoBuffer::TYPE_R8G8B8:
-			dst_pix_fmt = AV_PIX_FMT_RGB24;
+			// D3DFMT_R8G8B8 is B,G,R in little-endian memory (AV_PIX_FMT_BGR24).
+			dst_pix_fmt = AV_PIX_FMT_BGR24;
 			break;
 		case VideoBuffer::TYPE_X8R8G8B8:
 			dst_pix_fmt = AV_PIX_FMT_BGR0;
@@ -476,8 +543,8 @@ void FFmpegVideoStream::frameRender( VideoBuffer *buffer )
 	}
 
 	m_swsContext = sws_getCachedContext(m_swsContext,
-		width(),
-		height(),
+		srcW,
+		srcH,
 		static_cast<AVPixelFormat>(m_frame->format),
 		buffer->width(),
 		buffer->height(),
@@ -486,6 +553,10 @@ void FFmpegVideoStream::frameRender( VideoBuffer *buffer )
 		nullptr,
 		nullptr,
 		nullptr);
+	if (m_swsContext == nullptr) {
+		DEBUG_LOG(("Failed to create SwsContext"));
+		return;
+	}
 
 	uint8_t *buffer_data = static_cast<uint8_t *>(buffer->lock());
 	if (buffer_data == nullptr) {
@@ -493,10 +564,10 @@ void FFmpegVideoStream::frameRender( VideoBuffer *buffer )
 		return;
 	}
 
-	int dst_strides[] = { (int)buffer->pitch() };
-	uint8_t *dst_data[] = { buffer_data };
+	int dst_strides[4] = { (int)buffer->pitch(), 0, 0, 0 };
+	uint8_t *dst_data[4] = { buffer_data, nullptr, nullptr, nullptr };
 	[[maybe_unused]] int result =
-		sws_scale(m_swsContext, m_frame->data, m_frame->linesize, 0, height(), dst_data, dst_strides);
+		sws_scale(m_swsContext, m_frame->data, m_frame->linesize, 0, srcH, dst_data, dst_strides);
 	DEBUG_ASSERTLOG(result >= 0, ("Failed to scale frame"));
 	buffer->unlock();
 }
@@ -511,6 +582,16 @@ void FFmpegVideoStream::frameNext()
 	// Decode until we have our next video frame
 	while (m_good && m_gotFrame == false)
 		m_good = m_ffmpegFile->decodePacket();
+
+	// Match Bink's looping contract: reaching EOF wraps back to frame 0 so
+	// WindowVideoManager sees frameIndex() == 0 and loops/stops/pauses cleanly.
+	if (!m_gotFrame) {
+		m_ffmpegFile->seekFrame(0);
+		m_good = true;
+		m_startTime = steadyNowMs();
+		while (m_good && m_gotFrame == false)
+			m_good = m_ffmpegFile->decodePacket();
+	}
 }
 
 //============================================================================

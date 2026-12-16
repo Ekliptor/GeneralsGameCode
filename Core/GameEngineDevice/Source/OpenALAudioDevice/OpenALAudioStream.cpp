@@ -23,7 +23,12 @@ OpenALAudioStream::OpenALAudioStream()
 	: m_source(0)
 	, m_queuedCount(0)
 {
+	(void)alGetError();
 	alGenSources(1, &m_source);
+	if (alGetError() != AL_NO_ERROR || m_source == 0) {
+		m_source = 0;
+		return;
+	}
 	alSourcef(m_source, AL_PITCH, 1.0f);
 	alSourcef(m_source, AL_GAIN, 1.0f);
 	alSource3f(m_source, AL_POSITION, 0.0f, 0.0f, 0.0f);
@@ -46,15 +51,27 @@ OpenALAudioStream::~OpenALAudioStream()
 
 void OpenALAudioStream::bufferData(const UnsignedByte* data, Int sizeInBytes, ALenum format, Int sampleRateHz)
 {
-	if (m_source == 0 || data == nullptr || sizeInBytes <= 0) {
+	if (m_source == 0 || data == nullptr || sizeInBytes <= 0 || sampleRateHz <= 0) {
 		return;
 	}
 
 	reclaimProcessed();
 
+	(void)alGetError();
 	const ALuint buf = allocBuffer();
+	if (buf == 0) {
+		return;
+	}
 	alBufferData(buf, format, data, sizeInBytes, sampleRateHz);
+	if (alGetError() != AL_NO_ERROR) {
+		m_freeBuffers.push_back(buf);
+		return;
+	}
 	alSourceQueueBuffers(m_source, 1, &buf);
+	if (alGetError() != AL_NO_ERROR) {
+		m_freeBuffers.push_back(buf);
+		return;
+	}
 	++m_queuedCount;
 
 	// Self-heal: on Apple's OpenAL, buffers queued to a source in AL_STOPPED or
@@ -67,6 +84,14 @@ void OpenALAudioStream::bufferData(const UnsignedByte* data, Int sizeInBytes, AL
 	if (state != AL_PLAYING && state != AL_PAUSED) {
 		alSourcePlay(m_source);
 	}
+}
+
+void OpenALAudioStream::setVolume(Real volume)
+{
+	if (m_source == 0) return;
+	if (volume < 0.0f) volume = 0.0f;
+	if (volume > 1.0f) volume = 1.0f;
+	alSourcef(m_source, AL_GAIN, static_cast<ALfloat>(volume));
 }
 
 void OpenALAudioStream::play()

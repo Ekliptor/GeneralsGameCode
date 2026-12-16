@@ -28,6 +28,9 @@
 
 #pragma once
 
+#include "Lib/BaseType.h"
+
+#include <cstdint>
 #include <functional>
 #include <vector>
 
@@ -37,7 +40,7 @@ struct AVCodec;
 struct AVCodecContext;
 struct AVFrame;
 struct AVPacket;
-struct File;
+class File;
 
 using FFmpegFrameCallback = std::function<void(AVFrame *, int, int, void *)>;
 
@@ -45,7 +48,7 @@ class FFmpegFile
 {
 public:
 	FFmpegFile();
-	// The constructur takes ownership of the file
+	// The constructor takes ownership of the file
 	explicit FFmpegFile(File *file);
 	~FFmpegFile();
 
@@ -57,6 +60,7 @@ public:
 	Bool decodePacket();
 	void seekFrame(int frame_idx);
 	Bool hasAudio() const;
+	Real getDurationMS() const;
 
 	// Audio specific
 	Int getSizeForSamples(Int numSamples) const;
@@ -83,7 +87,9 @@ private:
 	};
 
 	static Int readPacket(void *opaque, UnsignedByte *buf, Int buf_size);
+	static int64_t seekPacket(void *opaque, int64_t offset, int whence);
 	const FFmpegStream *findMatch(int type) const;
+	void drainFrames(FFmpegStream &stream);
 
 	FFmpegFrameCallback 		m_frameCallback = nullptr; ///< Callback for frame processing
 	AVFormatContext 			*m_fmtCtx = nullptr; ///< Format context for AVFormat
@@ -92,4 +98,6 @@ private:
 	std::vector<FFmpegStream> 	m_streams; ///< List of streams in the file
 	File 						*m_file = nullptr;	///< File handle for the file
 	void 						*m_userData = nullptr; ///< User data for the callback
+	Int							m_currentVideoFrame = -1; ///< 0-based index of last decoded video frame
+	Bool						m_flushedEOF = false; ///< True after EOF flush has completed
 };

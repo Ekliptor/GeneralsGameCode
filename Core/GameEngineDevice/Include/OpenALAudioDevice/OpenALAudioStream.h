@@ -24,8 +24,21 @@
 
 #include "Lib/BaseType.h"
 
-#include <AL/al.h>
-#include <AL/alc.h>
+#if defined(__has_include)
+#  if __has_include(<AL/al.h>)
+#    include <AL/al.h>
+#    include <AL/alc.h>
+#  elif __has_include(<OpenAL/al.h>)
+#    include <OpenAL/al.h>
+#    include <OpenAL/alc.h>
+#  else
+#    include <al.h>
+#    include <alc.h>
+#  endif
+#else
+#  include <AL/al.h>
+#  include <AL/alc.h>
+#endif
 
 #include <deque>
 
@@ -38,7 +51,7 @@ public:
 	OpenALAudioStream(const OpenALAudioStream&) = delete;
 	OpenALAudioStream& operator=(const OpenALAudioStream&) = delete;
 
-	// Queue a block of PCM audio for playback. The data is copied into a GL buffer.
+	// Queue a block of PCM audio for playback. The data is copied into an AL buffer.
 	void bufferData(const UnsignedByte* data, Int sizeInBytes, ALenum format, Int sampleRateHz);
 
 	// Start the source if it has queued data and is not already playing.
@@ -50,6 +63,9 @@ public:
 	// Recycle completed buffers back into the free pool. Call before bufferData
 	// in the producer loop so the free list stays non-empty.
 	void update();
+
+	// Set playback gain in [0.0, 1.0].
+	void setVolume(Real volume);
 
 	// True when the source is actively rendering audio.
 	Bool isPlaying() const;

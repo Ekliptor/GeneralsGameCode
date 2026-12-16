@@ -26,8 +26,9 @@
 // Stephan Vedder, April 2025
 /////////////////////////////////////////////////
 
+#include "Precompiled/PreRTS.h"
 #include "VideoDevice/FFmpeg/FFmpegFile.h"
-#include "Common/File.h"
+#include "Common/file.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -51,6 +52,9 @@ Bool FFmpegFile::open(File *file)
 {
 	DEBUG_ASSERTCRASH(m_file == nullptr, ("already open"));
 	DEBUG_ASSERTCRASH(file != nullptr, ("null file pointer"));
+	if (file == nullptr) {
+		return false;
+	}
 #if LOGGING_LEVEL != LOGLEVEL_NONE
 	av_log_set_level(AV_LOG_INFO);
 #endif
@@ -61,6 +65,8 @@ Bool FFmpegFile::open(File *file)
 #endif
 
 	m_file = file;
+	m_currentVideoFrame = -1;
+	m_flushedEOF = false;
 
 	// FFmpeg setup
 	m_fmtCtx = avformat_alloc_context();
@@ -78,8 +84,9 @@ Bool FFmpegFile::open(File *file)
 		return false;
 	}
 
-	m_avioCtx = avio_alloc_context(buffer, avio_ctx_buffer_size, 0, file, &readPacket, nullptr, nullptr);
+	m_avioCtx = avio_alloc_context(buffer, avio_ctx_buffer_size, 0, file, &readPacket, nullptr, &seekPacket);
 	if (m_avioCtx == nullptr) {
+		av_free(buffer);
 		DEBUG_LOG(("Failed to alloc AVIOContext"));
 		close();
 		return false;
@@ -128,6 +135,7 @@ Bool FFmpegFile::open(File *file)
 			char error_buffer[1024];
 			av_strerror(result, error_buffer, sizeof(error_buffer));
 			DEBUG_LOG(("Failed 'avcodec_parameters_to_context': %s", error_buffer));
+			avcodec_free_context(&codec_ctx);
 			close();
 			return false;
 		}
@@ -137,6 +145,7 @@ Bool FFmpegFile::open(File *file)
 			char error_buffer[1024];
 			av_strerror(result, error_buffer, sizeof(error_buffer));
 			DEBUG_LOG(("Failed 'avcodec_open2': %s", error_buffer));
+			avcodec_free_context(&codec_ctx);
 			close();
 			return false;
 		}
@@ -147,9 +156,19 @@ Bool FFmpegFile::open(File *file)
 		output_stream.stream_type = input_codec->type;
 		output_stream.stream_idx = stream_idx;
 		output_stream.frame = av_frame_alloc();
+		if (output_stream.frame == nullptr) {
+			DEBUG_LOG(("Could not allocate AVFrame"));
+			close();
+			return false;
+		}
 	}
 
 	m_packet = av_packet_alloc();
+	if (m_packet == nullptr) {
+		DEBUG_LOG(("Could not allocate AVPacket"));
+		close();
+		return false;
+	}
 
 	return true;
 }
@@ -170,6 +189,29 @@ int FFmpegFile::readPacket(void *opaque, uint8_t *buf, int buf_size)
 }
 
 /**
+ * Seek within the underlying File for container probing (duration) and looping.
+ */
+int64_t FFmpegFile::seekPacket(void *opaque, int64_t offset, int whence)
+{
+	File *file = static_cast<File *>(opaque);
+	if (file == nullptr) {
+		return -1;
+	}
+	if (whence & AVSEEK_SIZE) {
+		return static_cast<int64_t>(file->size());
+	}
+	File::seekMode mode = File::START;
+	switch (whence & ~AVSEEK_FORCE) {
+		case SEEK_SET: mode = File::START;   break;
+		case SEEK_CUR: mode = File::CURRENT; break;
+		case SEEK_END: mode = File::END;     break;
+		default: return -1;
+	}
+	const Int newPos = file->seek(static_cast<Int>(offset), mode);
+	return (newPos < 0) ? -1 : static_cast<int64_t>(newPos);
+}
+
+/**
  * close all the open FFmpeg handles for an open file.
  */
 void FFmpegFile::close()
@@ -181,6 +223,8 @@ void FFmpegFile::close()
 	for (auto &stream : m_streams) {
 		if (stream.codec_ctx != nullptr) {
 			avcodec_free_context(&stream.codec_ctx);
+		}
+		if (stream.frame != nullptr) {
 			av_frame_free(&stream.frame);
 		}
 	}
@@ -199,79 +243,165 @@ void FFmpegFile::close()
 		m_file->close();
 		m_file = nullptr;
 	}
+
+	m_currentVideoFrame = -1;
+	m_flushedEOF = false;
+}
+
+void FFmpegFile::drainFrames(FFmpegStream &stream)
+{
+	if (stream.codec_ctx == nullptr || stream.frame == nullptr) {
+		return;
+	}
+	for (;;) {
+		int recv = avcodec_receive_frame(stream.codec_ctx, stream.frame);
+		if (recv == AVERROR(EAGAIN) || recv == AVERROR_EOF) {
+			break;
+		}
+		if (recv < 0) {
+			char error_buffer[1024];
+			av_strerror(recv, error_buffer, sizeof(error_buffer));
+			DEBUG_LOG(("Failed 'avcodec_receive_frame': %s", error_buffer));
+			break;
+		}
+		if (stream.stream_type == AVMEDIA_TYPE_VIDEO) {
+			++m_currentVideoFrame;
+		}
+		if (m_frameCallback != nullptr) {
+			m_frameCallback(stream.frame, stream.stream_idx, stream.stream_type, m_userData);
+		}
+		av_frame_unref(stream.frame);
+	}
 }
 
 Bool FFmpegFile::decodePacket()
 {
 	DEBUG_ASSERTCRASH(m_fmtCtx != nullptr, ("null format context"));
 	DEBUG_ASSERTCRASH(m_packet != nullptr, ("null packet pointer"));
+	if (m_fmtCtx == nullptr || m_packet == nullptr) {
+		return false;
+	}
 
 	int result = av_read_frame(m_fmtCtx, m_packet);
-	if (result == AVERROR_EOF)
+	if (result == AVERROR_EOF) {
+		// Flush delayed frames from all decoders once on EOF so short clips
+		// and B-frame videos don't drop their final samples/frames.
+		if (!m_flushedEOF) {
+			m_flushedEOF = true;
+			for (auto &stream : m_streams) {
+				if (stream.codec_ctx != nullptr) {
+					avcodec_send_packet(stream.codec_ctx, nullptr);
+					drainFrames(stream);
+				}
+			}
+		}
 		return false;
+	}
+	if (result < 0) {
+		char error_buffer[1024];
+		av_strerror(result, error_buffer, sizeof(error_buffer));
+		DEBUG_LOG(("Failed 'av_read_frame': %s", error_buffer));
+		return false;
+	}
 
 	const int stream_idx = m_packet->stream_index;
-	DEBUG_ASSERTCRASH(m_streams.size() > stream_idx, ("stream index out of bounds"));
+	if (stream_idx < 0 || static_cast<size_t>(stream_idx) >= m_streams.size()) {
+		av_packet_unref(m_packet);
+		return true;
+	}
 
 	auto &stream = m_streams[stream_idx];
 	AVCodecContext *codec_ctx = stream.codec_ctx;
 	result = avcodec_send_packet(codec_ctx, m_packet);
-	// Check if we need more data
-	if (result == AVERROR(EAGAIN))
-		return true;
+	if (result == AVERROR(EAGAIN)) {
+		// Decoder output queue is full — drain frames first, then retry sending.
+		drainFrames(stream);
+		result = avcodec_send_packet(codec_ctx, m_packet);
+	}
+	av_packet_unref(m_packet);
 
-	// Handle any other errors
-	if (result < 0) {
+	// Handle any send errors
+	if (result < 0 && result != AVERROR(EAGAIN) && result != AVERROR_EOF) {
 		char error_buffer[1024];
 		av_strerror(result, error_buffer, sizeof(error_buffer));
 		DEBUG_LOG(("Failed 'avcodec_send_packet': %s", error_buffer));
 		return false;
 	}
-	av_packet_unref(m_packet);
 
-	// Get all frames in this packet
-	while (result >= 0) {
-		result = avcodec_receive_frame(codec_ctx, stream.frame);
-
-		// Check if we need more data
-		if (result == AVERROR(EAGAIN))
-			return true;
-
-		// Handle any other errors
-		if (result < 0) {
-			char error_buffer[1024];
-			av_strerror(result, error_buffer, sizeof(error_buffer));
-			DEBUG_LOG(("Failed 'avcodec_receive_frame': %s", error_buffer));
-			return false;
-		}
-
-		if (m_frameCallback != nullptr) {
-			m_frameCallback(stream.frame, stream_idx, stream.stream_type, m_userData);
-		}
-	}
-
+	drainFrames(stream);
 	return true;
 }
 
 void FFmpegFile::seekFrame(int frame_idx)
 {
-	// Note: not tested, since not used ingame
-	for (const auto &stream : m_streams) {
-		Int64 timestamp = av_q2d(m_fmtCtx->streams[stream.stream_idx]->time_base) * frame_idx
-			* av_q2d(m_fmtCtx->streams[stream.stream_idx]->avg_frame_rate);
-		int result = av_seek_frame(m_fmtCtx, stream.stream_idx, timestamp, AVSEEK_FLAG_ANY);
+	if (m_fmtCtx == nullptr) {
+		return;
+	}
+	if (frame_idx < 0) {
+		frame_idx = 0;
+	}
+
+	const FFmpegStream *vid = findMatch(AVMEDIA_TYPE_VIDEO);
+	int64_t timestamp = 0;
+	int seekStreamIdx = -1;
+	int flags = AVSEEK_FLAG_BACKWARD;
+	if (vid != nullptr && vid->stream_idx >= 0 && static_cast<unsigned>(vid->stream_idx) < m_fmtCtx->nb_streams) {
+		AVStream *av_stream = m_fmtCtx->streams[vid->stream_idx];
+		const double fps = av_q2d(av_stream->avg_frame_rate);
+		const double tb  = av_q2d(av_stream->time_base);
+		seekStreamIdx = vid->stream_idx;
+		if (frame_idx > 0 && fps > 0.0 && tb > 0.0) {
+			// seconds = frame_idx / fps; ticks = seconds / time_base
+			timestamp = static_cast<int64_t>((static_cast<double>(frame_idx) / fps) / tb);
+		}
+	}
+
+	int result = av_seek_frame(m_fmtCtx, seekStreamIdx, timestamp, flags);
+	if (result < 0) {
+		// Retry with AVSEEK_FLAG_ANY if backward keyframe seek is unsupported.
+		result = av_seek_frame(m_fmtCtx, seekStreamIdx, timestamp, AVSEEK_FLAG_ANY);
 		if (result < 0) {
 			char error_buffer[1024];
 			av_strerror(result, error_buffer, sizeof(error_buffer));
 			DEBUG_LOG(("Failed 'av_seek_frame': %s", error_buffer));
+			return;
 		}
 	}
+
+	for (auto &stream : m_streams) {
+		if (stream.codec_ctx != nullptr) {
+			avcodec_flush_buffers(stream.codec_ctx);
+		}
+	}
+	m_currentVideoFrame = frame_idx - 1;
+	m_flushedEOF = false;
 }
 
 Bool FFmpegFile::hasAudio() const
 {
 	const FFmpegStream *stream = findMatch(AVMEDIA_TYPE_AUDIO);
 	return stream != nullptr;
+}
+
+Real FFmpegFile::getDurationMS() const
+{
+	if (m_fmtCtx == nullptr) {
+		return 0.0f;
+	}
+	if (m_fmtCtx->duration != AV_NOPTS_VALUE && m_fmtCtx->duration > 0) {
+		return static_cast<Real>(m_fmtCtx->duration) * 1000.0f / static_cast<Real>(AV_TIME_BASE);
+	}
+	const FFmpegStream *stream = findMatch(AVMEDIA_TYPE_AUDIO);
+	if (stream == nullptr) {
+		stream = findMatch(AVMEDIA_TYPE_VIDEO);
+	}
+	if (stream != nullptr && stream->stream_idx >= 0 && static_cast<unsigned>(stream->stream_idx) < m_fmtCtx->nb_streams) {
+		AVStream *av_stream = m_fmtCtx->streams[stream->stream_idx];
+		if (av_stream->duration != AV_NOPTS_VALUE && av_stream->duration > 0) {
+			return static_cast<Real>(av_stream->duration * av_q2d(av_stream->time_base) * 1000.0);
+		}
+	}
+	return 0.0f;
 }
 
 const FFmpegFile::FFmpegStream *FFmpegFile::findMatch(Int type) const
@@ -344,15 +474,26 @@ Int FFmpegFile::getNumFrames() const
 	if (m_fmtCtx == nullptr || stream == nullptr || m_fmtCtx->streams[stream->stream_idx] == nullptr)
 		return 0;
 
-	return (m_fmtCtx->duration / (double)AV_TIME_BASE) * av_q2d(m_fmtCtx->streams[stream->stream_idx]->avg_frame_rate);
+	AVStream *av_stream = m_fmtCtx->streams[stream->stream_idx];
+	if (av_stream->nb_frames > 0) {
+		return static_cast<Int>(av_stream->nb_frames);
+	}
+	const double fps = av_q2d(av_stream->avg_frame_rate);
+	if (fps <= 0.0) {
+		return 0;
+	}
+	if (m_fmtCtx->duration != AV_NOPTS_VALUE && m_fmtCtx->duration > 0) {
+		return static_cast<Int>((m_fmtCtx->duration / static_cast<double>(AV_TIME_BASE)) * fps);
+	}
+	if (av_stream->duration != AV_NOPTS_VALUE && av_stream->duration > 0) {
+		return static_cast<Int>(av_stream->duration * av_q2d(av_stream->time_base) * fps);
+	}
+	return 0;
 }
 
 Int FFmpegFile::getCurrentFrame() const
 {
-	const FFmpegStream *stream = findMatch(AVMEDIA_TYPE_VIDEO);
-	if (stream == nullptr)
-		return 0;
-	return stream->codec_ctx->frame_num;
+	return m_currentVideoFrame > 0 ? m_currentVideoFrame : 0;
 }
 
 Int FFmpegFile::getPixelFormat() const
@@ -367,7 +508,10 @@ Int FFmpegFile::getPixelFormat() const
 UnsignedInt FFmpegFile::getFrameTime() const
 {
 	const FFmpegStream *stream = findMatch(AVMEDIA_TYPE_VIDEO);
-	if (stream == nullptr)
+	if (m_fmtCtx == nullptr || stream == nullptr || m_fmtCtx->streams[stream->stream_idx] == nullptr)
 		return 0u;
-	return 1000u / av_q2d(m_fmtCtx->streams[stream->stream_idx]->avg_frame_rate);
+	const double fps = av_q2d(m_fmtCtx->streams[stream->stream_idx]->avg_frame_rate);
+	if (fps <= 0.0)
+		return 33u; // ~30 fps fallback
+	return static_cast<UnsignedInt>(1000.0 / fps);
 }

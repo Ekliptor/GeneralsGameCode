@@ -118,6 +118,11 @@ Bool W3DVideoBuffer::allocate( UnsignedInt width, UnsignedInt height )
 {
 	free();
 
+	if ( width == 0 || height == 0 )
+	{
+		return FALSE;
+	}
+
 	m_width = width;
 	m_height = height;
 	m_textureWidth = width;
@@ -173,11 +178,21 @@ void*		W3DVideoBuffer::lock()
 		unlock();
 	}
 
+	if ( m_texture == nullptr )
+	{
+		return nullptr;
+	}
+
 	m_surface = m_texture->Get_Surface_Level();
 
 	if ( m_surface )
 	{
 		mem = m_surface->Lock( (Int*) &m_pitch );
+		if ( mem == nullptr )
+		{
+			m_surface->Release_Ref();
+			m_surface = nullptr;
+		}
 	}
 
 	return mem;

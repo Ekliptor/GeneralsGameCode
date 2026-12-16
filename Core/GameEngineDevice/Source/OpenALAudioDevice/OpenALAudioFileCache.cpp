@@ -20,7 +20,7 @@
 #include "OpenALAudioDevice/OpenALAudioFileCache.h"
 #include "OpenALAudioDevice/OpenALAudioManager.h"
 
-#include "Common/File.h"
+#include "Common/file.h"
 #include "Common/FileSystem.h"
 #include "VideoDevice/FFmpeg/FFmpegFile.h"
 
@@ -63,7 +63,7 @@ namespace
 	// Append `samples` worth of swr output (sized for `outCh` interleaved S16)
 	// onto st->pcm, growing the vector to the actual converted size. Pass
 	// `nb_in` and `inData==nullptr` to drain swr's internal buffer at EOF.
-	void appendSwrOutput(DecodeState* st, Int outCh, int nb_in, const uint8_t* const* inData)
+	void appendSwrOutput(DecodeState* st, Int outCh, int nb_in, const uint8_t** inData)
 	{
 		// Ask swr how many output samples it could produce given the queued
 		// input + this call. With resampling 22050→44100 a 1024-sample frame
@@ -89,6 +89,23 @@ namespace
 		st->pcm.resize(priorSize + actualBytes);
 	}
 
+	// After the decode loop (or before recreating swr on mid-stream format
+	// change), swr can hold up to ~one filter-tap window of trailing samples
+	// internally. Drain them with a NULL input pass.
+	void drainSwr(DecodeState* st)
+	{
+		if (st == nullptr || st->swr == nullptr || st->failed) {
+			return;
+		}
+		for (;;) {
+			const size_t before = st->pcm.size();
+			appendSwrOutput(st, st->outChannels, 0, nullptr);
+			if (st->pcm.size() == before) {
+				break;
+			}
+		}
+	}
+
 	void onAudioFrame(AVFrame* frame, int streamIdx, int streamType, void* userData)
 	{
 		(void)streamIdx;
@@ -103,6 +120,9 @@ namespace
 		const AVSampleFormat inFmt = static_cast<AVSampleFormat>(frame->format);
 		const Int inCh   = frame->ch_layout.nb_channels;
 		const Int inRate = frame->sample_rate;
+		if (inCh <= 0 || inRate <= 0 || frame->nb_samples <= 0) {
+			return;
+		}
 
 		// OpenAL can't consume anything wider than stereo — collapse everything
 		// else down to stereo. Mirrors FFmpegVideoPlayer's channel handling.
@@ -115,11 +135,25 @@ namespace
 			|| st->swrInChannels != inCh
 			|| st->swrInRate     != inRate)
 		{
+			if (st->swr != nullptr) {
+				drainSwr(st);
+			}
 			swr_free(&st->swr);
+			AVChannelLayout inLayout = {};
+			const AVChannelLayout* srcLayout = &frame->ch_layout;
+			Bool ownInLayout = FALSE;
+			if (frame->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) {
+				av_channel_layout_default(&inLayout, inCh);
+				srcLayout = &inLayout;
+				ownInLayout = TRUE;
+			}
 			const int swrErr = swr_alloc_set_opts2(&st->swr,
-				&outLayout,        AV_SAMPLE_FMT_S16, kTargetSampleRate,
-				&frame->ch_layout, inFmt,             inRate,
+				&outLayout, AV_SAMPLE_FMT_S16, kTargetSampleRate,
+				srcLayout,  inFmt,             inRate,
 				0, nullptr);
+			if (ownInLayout) {
+				av_channel_layout_uninit(&inLayout);
+			}
 			if (swrErr < 0 || st->swr == nullptr || swr_init(st->swr) < 0) {
 				DEBUG_LOG(("OpenALAudioFileCache: swr_init failed (fmt=%d ch=%d→%d rate=%d→%d)",
 					inFmt, inCh, outCh, inRate, kTargetSampleRate));
@@ -137,24 +171,7 @@ namespace
 		av_channel_layout_uninit(&outLayout);
 
 		appendSwrOutput(st, outCh, frame->nb_samples,
-			const_cast<const uint8_t* const*>(frame->extended_data));
-	}
-
-	// After the decode loop, swr can hold up to ~one filter-tap window of
-	// trailing samples internally. For short UI sounds those samples ARE the
-	// audible tail; drain them with a NULL input pass.
-	void drainSwr(DecodeState* st)
-	{
-		if (st == nullptr || st->swr == nullptr || st->failed) {
-			return;
-		}
-		for (;;) {
-			const size_t before = st->pcm.size();
-			appendSwrOutput(st, st->outChannels, 0, nullptr);
-			if (st->pcm.size() == before) {
-				break;
-			}
-		}
+			const_cast<const uint8_t**>(frame->extended_data));
 	}
 }
 
@@ -176,6 +193,7 @@ ALuint OpenALAudioFileCache::openBuffer(const AsciiString& path)
 	for (Entry& e : m_entries) {
 		if (e.path == path) {
 			++e.refCount;
+			e.lastUsed = ++m_lruTick;
 			return e.buffer;
 		}
 	}
@@ -214,10 +232,18 @@ ALuint OpenALAudioFileCache::openBuffer(const AsciiString& path)
 		return 0;
 	}
 
+	evictIfNeeded(st.pcm.size());
+
+	// Clear any sticky OpenAL error from unrelated calls before allocating.
+	(void)alGetError();
+
 	ALuint buffer = 0;
 	alGenBuffers(1, &buffer);
-	if (buffer == 0) {
+	if (buffer == 0 || alGetError() != AL_NO_ERROR) {
 		DEBUG_LOG(("OpenALAudioFileCache: alGenBuffers failed"));
+		if (buffer != 0) {
+			alDeleteBuffers(1, &buffer);
+		}
 		return 0;
 	}
 
@@ -235,8 +261,40 @@ ALuint OpenALAudioFileCache::openBuffer(const AsciiString& path)
 	entry.path     = path;
 	entry.buffer   = buffer;
 	entry.refCount = 1;
+	entry.byteSize = st.pcm.size();
+	entry.lastUsed = ++m_lruTick;
+	m_currentlyUsedSize += entry.byteSize;
 	m_entries.push_back(entry);
 	return buffer;
+}
+
+void OpenALAudioFileCache::evictIfNeeded(size_t incomingBytes)
+{
+	if (m_maxSize == 0) {
+		return;
+	}
+	while (m_currentlyUsedSize + incomingBytes > m_maxSize) {
+		size_t victimIdx = m_entries.size();
+		uint64_t oldestTick = UINT64_MAX;
+		for (size_t i = 0; i < m_entries.size(); ++i) {
+			if (m_entries[i].refCount == 0 && m_entries[i].lastUsed < oldestTick) {
+				oldestTick = m_entries[i].lastUsed;
+				victimIdx = i;
+			}
+		}
+		if (victimIdx >= m_entries.size()) {
+			break; // All remaining entries are actively referenced
+		}
+		if (m_entries[victimIdx].buffer != 0) {
+			alDeleteBuffers(1, &m_entries[victimIdx].buffer);
+		}
+		if (m_currentlyUsedSize >= m_entries[victimIdx].byteSize) {
+			m_currentlyUsedSize -= m_entries[victimIdx].byteSize;
+		} else {
+			m_currentlyUsedSize = 0;
+		}
+		m_entries.erase(m_entries.begin() + static_cast<std::ptrdiff_t>(victimIdx));
+	}
 }
 
 void OpenALAudioFileCache::closeBuffer(ALuint buffer)
@@ -249,6 +307,7 @@ void OpenALAudioFileCache::closeBuffer(ALuint buffer)
 			if (e.refCount > 0) {
 				--e.refCount;
 			}
+			e.lastUsed = ++m_lruTick;
 			return;
 		}
 	}
@@ -262,4 +321,5 @@ void OpenALAudioFileCache::reset()
 		}
 	}
 	m_entries.clear();
+	m_currentlyUsedSize = 0;
 }
