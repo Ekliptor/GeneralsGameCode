@@ -297,6 +297,13 @@ void BgfxBackend::Shutdown()
 
 	DestroyPipelineResources();
 
+	// Flush any queued pre-frame GPU uploads (updateTexture2D / dynamic buffers)
+	// and pending resource destroys before bgfx::shutdown() appends
+	// RendererShutdownBegin. On Metal, leaving a pre-frame blit command in the
+	// same frame as RendererShutdownBegin skips submit() (which closes
+	// m_blitCommandEncoder), triggering an abort in -[_MTLCommandEncoder dealloc].
+	bgfx::frame(BGFX_FRAME_NONE);
+
 	bgfx::shutdown();
 	m_initialized = false;
 #if defined(__APPLE__)

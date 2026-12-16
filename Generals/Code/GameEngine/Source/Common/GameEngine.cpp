@@ -392,6 +392,23 @@ void GameEngine::init()
 		initSubsystem(TheArchiveFileSystem, "TheArchiveFileSystem", createArchiveFileSystem(), nullptr); // this MUST come after TheLocalFileSystem creation
 
 		DEBUG_ASSERTCRASH(TheWritableGlobalData,("TheWritableGlobalData expected to be created"));
+		if (!TheFileSystem->doesFileExist("Data\\INI\\Default\\GameData.ini"))
+		{
+			FilenameList defaultGameDataFiles;
+			TheFileSystem->getFileListInDirectory("Data\\INI\\Default\\GameData\\", "*.ini", defaultGameDataFiles, TRUE);
+			if (defaultGameDataFiles.empty())
+			{
+				AsciiString cwd = TheLocalFileSystem ? TheLocalFileSystem->normalizePath(".") : AsciiString(".");
+				AsciiString msg;
+				msg.format(
+					"Required game data (Data\\INI\\Default\\GameData.ini) could not be found.\n\n"
+					"Generals requires the original Command & Conquer Generals asset files (*.big / Data).\n"
+					"Stage assets into the app bundle with scripts/run-game.sh --target generals or pass -dataDir <path>.\n\n"
+					"Working directory: %s",
+					cwd.str());
+				RELEASE_CRASH((msg.str()));
+			}
+		}
 		initSubsystem(TheWritableGlobalData, "TheWritableGlobalData", TheWritableGlobalData, &xferCRC, "Data\\INI\\Default\\GameData", "Data\\INI\\GameData");
 		TheWritableGlobalData->parseCustomDefinition();
 

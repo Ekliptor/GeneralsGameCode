@@ -448,6 +448,26 @@ void GameEngine::init()
 
 
 		DEBUG_ASSERTCRASH(TheWritableGlobalData,("TheWritableGlobalData expected to be created"));
+		if (!TheFileSystem->doesFileExist("Data\\INI\\Default\\GameData.ini"))
+		{
+			FilenameList defaultGameDataFiles;
+			TheFileSystem->getFileListInDirectory("Data\\INI\\Default\\GameData\\", "*.ini", defaultGameDataFiles, TRUE);
+			if (defaultGameDataFiles.empty())
+			{
+				AsciiString cwd = TheLocalFileSystem ? TheLocalFileSystem->normalizePath(".") : AsciiString(".");
+				AsciiString installPath;
+				GetStringFromGeneralsRegistry("", "InstallPath", installPath);
+				AsciiString msg;
+				msg.format(
+					"Required game data (Data\\INI\\Default\\GameData.ini) could not be found.\n\n"
+					"Zero Hour requires the original Generals and Zero Hour asset files (*.big / Data).\n"
+					"Stage assets into the app bundle with scripts/run-game.sh or pass -dataDir <path>.\n\n"
+					"Working directory: %s\nGenerals InstallPath: %s",
+					cwd.str(),
+					installPath.isEmpty() ? "<not set>" : installPath.str());
+				RELEASE_CRASH((msg.str()));
+			}
+		}
 		initSubsystem(TheWritableGlobalData, "TheWritableGlobalData", TheWritableGlobalData, &xferCRC, "Data\\INI\\Default\\GameData", "Data\\INI\\GameData");
 		TheWritableGlobalData->parseCustomDefinition();
 

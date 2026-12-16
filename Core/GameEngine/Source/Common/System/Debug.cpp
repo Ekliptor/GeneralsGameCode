@@ -48,6 +48,9 @@
 #if defined(RTS_ENABLE_CRASHDUMP) && defined(_WIN32)
 #include "MiniDumper/MiniDumper.h"
 #endif
+#if RTS_PLATFORM_SDL && !defined(_WIN32)
+#include <SDL3/SDL.h>
+#endif
 
 
 // Horrible reference, but we really, really need to know if we are windowed.
@@ -211,6 +214,31 @@ static void TriggerMiniDump()
 }
 
 
+#if RTS_PLATFORM_SDL && !defined(_WIN32)
+static void showFatalSdlAlert(const char* title, const char* message)
+{
+	const char* safeTitle = title ? title : "Technical Difficulties...";
+	const char* safeMsg = message ? message : "A serious error occurred.";
+	std::fprintf(stderr, "[%s] %s\n", safeTitle, safeMsg);
+	std::fflush(stderr);
+
+	if (SDL_WasInit(SDL_INIT_VIDEO) && SDL_IsMainThread())
+	{
+		int count = 0;
+		if (SDL_Window** windows = SDL_GetWindows(&count))
+		{
+			for (int i = 0; i < count; ++i)
+			{
+				SDL_SetWindowFullscreen(windows[i], false);
+				SDL_HideWindow(windows[i]);
+			}
+			SDL_free(windows);
+		}
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, safeTitle, safeMsg, nullptr);
+	}
+}
+#endif
+
 void ReleaseCrash(const char *reason)
 {
 	const DebugCrashHandler crashHandler = DebugGetCrashHandler();
@@ -281,7 +309,22 @@ void ReleaseCrash(const char *reason)
 	}
 #endif
 
-#if defined(RTS_DEBUG)
+#if RTS_PLATFORM_SDL && !defined(_WIN32)
+	if (crashHandler == nullptr && !(TheGlobalData && TheGlobalData->m_headless))
+	{
+		char buff[8192];
+		if (reason && *reason)
+		{
+			snprintf(buff, sizeof(buff), "A serious error occurred:\n\n%s", reason);
+		}
+		else
+		{
+			snprintf(buff, sizeof(buff),
+				"You have encountered a serious error. See ReleaseCrashInfo.txt in your user data directory for details.");
+		}
+		showFatalSdlAlert("Technical Difficulties...", buff);
+	}
+#elif defined(RTS_DEBUG)
 	/* static */ char buff[8192]; // not so static so we can be threadsafe
 	snprintf(buff, 8192, "Sorry, a serious error occurred. (%s)", reason);
 	if (crashHandler == nullptr && !(TheGlobalData && TheGlobalData->m_headless))
@@ -339,7 +382,15 @@ void ReleaseCrashLocalized(const AsciiString& p, const AsciiString& m)
 
 	if (crashHandler == nullptr && !(TheGlobalData && TheGlobalData->m_headless))
 	{
+#if RTS_PLATFORM_SDL && !defined(_WIN32)
+		AsciiString promptAscii;
+		AsciiString mesgAscii;
+		promptAscii.translate(prompt);
+		mesgAscii.translate(mesg);
+		showFatalSdlAlert(promptAscii.str(), mesgAscii.str());
+#else
 		::MessageBoxW(nullptr, mesg.str(), prompt.str(), MB_OK | MB_SYSTEMMODAL | MB_ICONERROR);
+#endif
 	}
 
 	char prevbuf[ _MAX_PATH ];

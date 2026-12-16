@@ -108,8 +108,32 @@ sign_app() {
         return 1
     fi
     echo "[sign] ${app}  (id=${SIGN_ID})"
-    codesign --force --deep --timestamp=none --sign "${SIGN_ID}" -- "${app}"
-    codesign --verify --verbose=2 -- "${app}"
+    # If game assets (*.big) are already staged into Contents/Resources/ (often
+    # as symlinks to a NAS/SMB share), signing the whole bundle hashes gigabytes
+    # of external data and breaks if symlinks change. Sign the Mach-O binary
+    # directly in that case and clear any stale bundle _CodeSignature seal.
+    local res_dir="${app}/Contents/Resources"
+    local has_staged_assets=0
+    if [[ -d "${res_dir}" ]]; then
+        shopt -s nullglob nocaseglob
+        local bigs=( "${res_dir}"/*.big )
+        shopt -u nullglob nocaseglob
+        if (( ${#bigs[@]} > 0 )); then
+            has_staged_assets=1
+        fi
+    fi
+    if (( has_staged_assets )); then
+        rm -rf -- "${app}/Contents/_CodeSignature"
+        for bin in "${bin_dir}"/*; do
+            if [[ -f "${bin}" && -x "${bin}" ]]; then
+                codesign --force --timestamp=none --sign "${SIGN_ID}" -- "${bin}"
+                codesign --verify --verbose=2 -- "${bin}"
+            fi
+        done
+    else
+        codesign --force --deep --timestamp=none --sign "${SIGN_ID}" -- "${app}"
+        codesign --verify --verbose=2 -- "${app}"
+    fi
 }
 
 if (( DO_SIGN )); then

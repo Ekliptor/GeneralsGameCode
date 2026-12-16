@@ -104,6 +104,7 @@ RTS3DScene::RTS3DScene()
 	m_scratchLight = NEW_REF( LightClass, (LightClass::DIRECTIONAL) );
 //	REF_PTR_SET(m_globalLight[lightIndex], pLight);
 
+#ifdef RTS_RENDERER_DX8
 #if ENABLE_CONFIGURABLE_SHROUD
 	if (TheGlobalData->m_shroudOn)
 		m_shroudMaterialPass = NEW_REF(W3DShroudMaterialPassClass,());
@@ -111,6 +112,12 @@ RTS3DScene::RTS3DScene()
 		m_shroudMaterialPass = nullptr;
 #else
 	m_shroudMaterialPass = NEW_REF(W3DShroudMaterialPassClass,());
+#endif
+#else
+	// BGFX does not yet implement projected camera-space shroud material passes;
+	// keep m_shroudMaterialPass null so extra-pass draws do not overwrite meshes
+	// or terrain with unprojected opaque shroud texels.
+	m_shroudMaterialPass = nullptr;
 #endif
 
 	m_maskMaterialPass = NEW_REF(W3DMaskMaterialPassClass,());
@@ -808,7 +815,7 @@ void RTS3DScene::renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, I
 
 			if (m_customPassMode == SCENE_PASS_DEFAULT)
 			{
-				if (ss <= OBJECTSHROUD_CLEAR)
+				if (ss <= OBJECTSHROUD_CLEAR || m_shroudMaterialPass == nullptr)
 				{
 					robj->Render(rinfo);
 				}

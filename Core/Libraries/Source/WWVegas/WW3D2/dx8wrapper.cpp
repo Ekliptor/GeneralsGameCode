@@ -182,6 +182,8 @@ unsigned							DX8Wrapper::render_state_changed;
 
 bool								DX8Wrapper::FogEnable									= false;
 D3DCOLOR							DX8Wrapper::FogColor										= 0;
+float								DX8Wrapper::FogStart										= 0.0f;
+float								DX8Wrapper::FogEnd										= 1000.0f;
 
 IDirect3D8 *					DX8Wrapper::D3DInterface								= nullptr;
 IDirect3DDevice8 *			DX8Wrapper::D3DDevice									= nullptr;
@@ -4769,9 +4771,11 @@ void DX8Wrapper::Apply_Render_State_Changes()
 		desc.dstBlend       = TranslateShaderDstBlend(s.Get_Dst_Blend_Func());
 		// Phase 5o — forward both per-shader FogFunc and scene-global fog state
 		// (set via DX8Wrapper::Set_Fog) so fog range/color actually reach bgfx.
+		// Use cached FogStart/FogEnd rather than RenderStates[D3DRS_FOGSTART/END],
+		// which Invalidate_Cached_Render_States() fills with 0xFFFFFFFF (NaN).
 		desc.fogEnable      = FogEnable && (s.Get_Fog_Func() != ShaderClass::FOG_DISABLE);
-		desc.fogStart       = std::bit_cast<float>(static_cast<uint32_t>(RenderStates[D3DRS_FOGSTART]));
-		desc.fogEnd         = std::bit_cast<float>(static_cast<uint32_t>(RenderStates[D3DRS_FOGEND]));
+		desc.fogStart       = std::isfinite(FogStart) ? FogStart : 0.0f;
+		desc.fogEnd         = std::isfinite(FogEnd)   ? FogEnd   : 1000.0f;
 		desc.fogColor[0]    = static_cast<float>((FogColor >> 16) & 0xFFu) / 255.0f;
 		desc.fogColor[1]    = static_cast<float>((FogColor >>  8) & 0xFFu) / 255.0f;
 		desc.fogColor[2]    = static_cast<float>( FogColor        & 0xFFu) / 255.0f;

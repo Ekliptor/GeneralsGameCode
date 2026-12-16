@@ -32,7 +32,7 @@
 class RegistryStore : public UserPreferences
 {
 public:
-	RegistryStore();
+	explicit RegistryStore(Bool useGeneralsRoot = FALSE);
 	virtual ~RegistryStore() override;
 
 	// Overrides UserPreferences::load to compute its own user-data path via
@@ -48,11 +48,17 @@ public:
 	Bool setString(AsciiString path, AsciiString name, AsciiString val);
 	Bool setUnsignedInt(AsciiString path, AsciiString name, UnsignedInt val);
 
-	// Singleton accessor — constructs on first call, survives until shutdown.
+	// Singleton accessors — construct on first call, survive until shutdown.
+	// get() returns the active game's store (Generals or Zero Hour);
+	// getGenerals() always returns vanilla Generals' store (used by Zero Hour
+	// to resolve InstallPath for vanilla Generals' base .big archives).
 	static RegistryStore *get();
+	static RegistryStore *getGenerals();
 
 private:
 	AsciiString makeKey(AsciiString path, AsciiString name) const;
+	Bool m_useGeneralsRoot;
 };
 
 extern RegistryStore *TheRegistryStore;
+extern RegistryStore *TheGeneralsRegistryStore;

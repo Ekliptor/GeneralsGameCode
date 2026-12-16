@@ -1049,6 +1049,16 @@ GlobalData::GlobalData()
 
 	m_keyboardCameraRotateSpeed = 0.1f;
 
+#ifndef _WIN32
+	// Populate a valid user data directory immediately so any early crash log
+	// before GameData.ini is parsed lands in the user data dir instead of CWD.
+	m_userDataDir = BuildUserDataPathFromIni();
+	{
+		std::error_code ec;
+		std::filesystem::create_directories(m_userDataDir.str(), ec);
+	}
+#endif
+
 	m_useAlternateMouse = FALSE;
 #if RTS_GENERALS
 	// disable mouse scrolling in alternate mouse mode, per Harvard 7/15/03

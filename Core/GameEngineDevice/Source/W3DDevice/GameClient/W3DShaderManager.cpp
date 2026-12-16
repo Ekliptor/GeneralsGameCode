@@ -2676,6 +2676,20 @@ Int W3DShaderManager::setShader(ShaderTypes shader, Int pass)
 	m_currentShader=shader;
 	m_currentShaderPass = pass;
 #ifndef RTS_RENDERER_DX8
+	// Shroud, mask, and cloud projection shaders rely on DX8 fixed-function
+	// D3DTSS_TCI_CAMERASPACEPOSITION UV generation and multiplicative blending
+	// which the BGFX uber-shader does not implement as separate passes. Do not
+	// overwrite stage 0 with their projection textures (which would paint opaque
+	// white/grey shroud data over terrain, bridges, and water tracks).
+	if (shader == ST_SHROUD_TEXTURE ||
+	    shader == ST_MASK_TEXTURE ||
+	    shader == ST_CLOUD_TEXTURE)
+	{
+		if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
+			b->Set_Terrain_Pass_Active(false);
+		return TRUE;
+	}
+
 	// Phase D part 2 (BGFX): the per-shader W3DShaderInterface::set
 	// bodies touch the null D3D device for cloud/lightmap/noise stage
 	// setup, but the diffuse base at stage 0 is the visible terrain
@@ -3231,6 +3245,13 @@ Real W3DShaderManager::GetCPUBenchTime()
 //=============================================================================
 Int W3DShaderManager::setShroudTex(Int stage)
 {
+#ifndef RTS_RENDERER_DX8
+	// BGFX shaders do not implement D3DTSS_TCI_CAMERASPACEPOSITION projected
+	// UVs; binding the shroud texture to stage 1 would modulate trees and
+	// leak stage 1 into subsequent particle draws using mesh UV1.
+	(void)stage;
+	return FALSE;
+#else
 	//We need to scale so shroud texel stretches over one full terrain cell.  Each texel
 	//is 1/128 the size of full texture. (assuming 128x128 vid-mem texture).
 	W3DShroud *shroud;
@@ -3280,6 +3301,7 @@ Int W3DShaderManager::setShroudTex(Int stage)
 		return TRUE;
 	}
 	return FALSE;
+#endif // RTS_RENDERER_DX8
 }
 
 

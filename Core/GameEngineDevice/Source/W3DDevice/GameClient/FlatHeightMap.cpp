@@ -531,10 +531,12 @@ void FlatHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 
  	//Specify all textures that this shader may need.
  	W3DShaderManager::setTexture(0,m_stageZeroTexture);
+#ifdef RTS_RENDERER_DX8
 	if (m_shroud && rinfo.Additional_Pass_Count() && !m_disableTextures)
 	{
 		W3DShaderManager::setTexture(0,TheTerrainRenderObject->getShroud()->getShroudTexture());
 	}
+#endif
 
  	W3DShaderManager::setTexture(1,nullptr);	// Set by the tile later. [3/31/2003]
  	W3DShaderManager::setTexture(2,m_stageTwoTexture);	//cloud

@@ -97,9 +97,11 @@ if [[ -n "${ASSETS_DIR}" && ! -d "${ASSETS_DIR}" ]]; then
     echo "Error: assets directory does not exist: ${ASSETS_DIR}" >&2
     exit 2
 fi
-if [[ -n "${GENERALS_ASSETS_DIR}" && ! -d "${GENERALS_ASSETS_DIR}" ]]; then
-    echo "Error: --generals-assets dir does not exist: ${GENERALS_ASSETS_DIR}" >&2
-    exit 2
+if [[ "${TARGET}" == "zh" || "${TARGET}" == "ZH" || "${TARGET}" == "zerohour" ]]; then
+    if [[ -n "${GENERALS_ASSETS_DIR}" && ! -d "${GENERALS_ASSETS_DIR}" ]]; then
+        echo "Error: --generals-assets dir does not exist: ${GENERALS_ASSETS_DIR}" >&2
+        exit 2
+    fi
 fi
 
 case "${TARGET}" in

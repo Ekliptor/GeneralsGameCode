@@ -35,19 +35,21 @@
 #endif
 
 RegistryStore *TheRegistryStore = nullptr;
+RegistryStore *TheGeneralsRegistryStore = nullptr;
 
 namespace
 {
 	// Resolve the directory used for the RegistrySettings.ini file. Keeps
 	// TheGlobalData out of the path — TheRegistryStore is first hit by
 	// CommandLine parsing before TheGlobalData is constructed.
-	AsciiString resolveConfigDir()
+	AsciiString resolveConfigDir(Bool useGeneralsRoot)
 	{
 #if RTS_PLATFORM_SDL
 #if RTS_GENERALS
+		(void)useGeneralsRoot;
 		if (char *p = SDL_GetPrefPath("EA", "Generals"))
 #else
-		if (char *p = SDL_GetPrefPath("EA", "GeneralsZeroHour"))
+		if (char *p = SDL_GetPrefPath("EA", useGeneralsRoot ? "Generals" : "GeneralsZeroHour"))
 #endif
 		{
 			AsciiString out(p);
@@ -64,13 +66,18 @@ namespace
 			CoTaskMemFree(wpath);
 			AsciiString out(buf);
 #if RTS_GENERALS
+			(void)useGeneralsRoot;
 			out.concat("\\Command and Conquer Generals Data\\");
 #else
-			out.concat("\\Command and Conquer Generals Zero Hour Data\\");
+			out.concat(useGeneralsRoot
+				? "\\Command and Conquer Generals Data\\"
+				: "\\Command and Conquer Generals Zero Hour Data\\");
 #endif
 			CreateDirectoryA(out.str(), nullptr);
 			return out;
 		}
+#else
+		(void)useGeneralsRoot;
 #endif
 		return AsciiString("");
 	}
@@ -81,13 +88,17 @@ namespace
 // On first launch after the swap we read them once and seed the INI so the
 // new build picks up where the retail install left off. After the initial
 // seeding the registry is ignored.
-static Bool readLegacyRegistryString(AsciiString path, AsciiString name, AsciiString &val)
+static Bool readLegacyRegistryString(Bool useGeneralsRoot, AsciiString path, AsciiString name, AsciiString &val)
 {
 #if RTS_GENERALS
+	(void)useGeneralsRoot;
 	AsciiString fullPath = "SOFTWARE\\Electronic Arts\\EA Games\\Generals";
 #elif RTS_ZEROHOUR
-	AsciiString fullPath = "SOFTWARE\\Electronic Arts\\EA Games\\Command and Conquer Generals Zero Hour";
+	AsciiString fullPath = useGeneralsRoot
+		? "SOFTWARE\\Electronic Arts\\EA Games\\Generals"
+		: "SOFTWARE\\Electronic Arts\\EA Games\\Command and Conquer Generals Zero Hour";
 #else
+	(void)useGeneralsRoot;
 	AsciiString fullPath = "SOFTWARE\\Electronic Arts\\EA Games\\Generals";
 #endif
 	if (!path.isEmpty())
@@ -113,13 +124,17 @@ static Bool readLegacyRegistryString(AsciiString path, AsciiString name, AsciiSt
 	return FALSE;
 }
 
-static Bool readLegacyRegistryUInt(AsciiString path, AsciiString name, UnsignedInt &val)
+static Bool readLegacyRegistryUInt(Bool useGeneralsRoot, AsciiString path, AsciiString name, UnsignedInt &val)
 {
 #if RTS_GENERALS
+	(void)useGeneralsRoot;
 	AsciiString fullPath = "SOFTWARE\\Electronic Arts\\EA Games\\Generals";
 #elif RTS_ZEROHOUR
-	AsciiString fullPath = "SOFTWARE\\Electronic Arts\\EA Games\\Command and Conquer Generals Zero Hour";
+	AsciiString fullPath = useGeneralsRoot
+		? "SOFTWARE\\Electronic Arts\\EA Games\\Generals"
+		: "SOFTWARE\\Electronic Arts\\EA Games\\Command and Conquer Generals Zero Hour";
 #else
+	(void)useGeneralsRoot;
 	AsciiString fullPath = "SOFTWARE\\Electronic Arts\\EA Games\\Generals";
 #endif
 	if (!path.isEmpty())
@@ -146,7 +161,8 @@ static Bool readLegacyRegistryUInt(AsciiString path, AsciiString name, UnsignedI
 }
 #endif // _WIN32
 
-RegistryStore::RegistryStore()
+RegistryStore::RegistryStore(Bool useGeneralsRoot)
+	: m_useGeneralsRoot(useGeneralsRoot)
 {
 	load(AsciiString("RegistrySettings.ini"));
 }
@@ -155,7 +171,7 @@ RegistryStore::~RegistryStore() = default;
 
 Bool RegistryStore::load(AsciiString fname)
 {
-	m_filename = resolveConfigDir();
+	m_filename = resolveConfigDir(m_useGeneralsRoot);
 	m_filename.concat(fname);
 
 	FILE *fp = std::fopen(m_filename.str(), "r");
@@ -187,8 +203,19 @@ Bool RegistryStore::load(AsciiString fname)
 RegistryStore *RegistryStore::get()
 {
 	if (!TheRegistryStore)
-		TheRegistryStore = NEW RegistryStore;
+		TheRegistryStore = NEW RegistryStore(FALSE);
 	return TheRegistryStore;
+}
+
+RegistryStore *RegistryStore::getGenerals()
+{
+#if RTS_GENERALS
+	return get();
+#else
+	if (!TheGeneralsRegistryStore)
+		TheGeneralsRegistryStore = NEW RegistryStore(TRUE);
+	return TheGeneralsRegistryStore;
+#endif
 }
 
 AsciiString RegistryStore::makeKey(AsciiString path, AsciiString name) const
@@ -221,7 +248,7 @@ Bool RegistryStore::getString(AsciiString path, AsciiString name, AsciiString &v
 		return TRUE;
 	}
 #ifdef _WIN32
-	if (readLegacyRegistryString(path, name, val))
+	if (readLegacyRegistryString(m_useGeneralsRoot, path, name, val))
 	{
 		(*this)[key] = val;
 		write();
@@ -252,7 +279,7 @@ Bool RegistryStore::getUnsignedInt(AsciiString path, AsciiString name, UnsignedI
 		return TRUE;
 	}
 #ifdef _WIN32
-	if (readLegacyRegistryUInt(path, name, val))
+	if (readLegacyRegistryUInt(m_useGeneralsRoot, path, name, val))
 	{
 		AsciiString asText;
 		asText.format("%u", val);

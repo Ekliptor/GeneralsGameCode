@@ -20,11 +20,20 @@
 
 #include "Common/WorkingDirectory.h"
 
+#if RTS_PLATFORM_SDL
+#include <SDL3/SDL.h>
+#endif
+
 namespace rts
 {
 
+namespace
+{
+constexpr size_t kWorkingDirectoryBufferSize = (_MAX_PATH > 1024) ? _MAX_PATH : 1024;
+}
+
 Bool WorkingDirectory::s_hasSetWorkingDirectory = FALSE;
-Char WorkingDirectory::s_startupWorkingDirectory[_MAX_PATH] = "";
+Char WorkingDirectory::s_startupWorkingDirectory[kWorkingDirectoryBufferSize] = "";
 
 struct WorkingDirectoryInitializer
 {
@@ -77,7 +86,21 @@ Bool WorkingDirectory::setExecutableWorkingDirectory()
 {
 	saveStartupWorkingDirectory();
 
-	Char buffer[_MAX_PATH];
+#if RTS_PLATFORM_SDL
+	// On macOS .app bundles, SDL_GetBasePath() resolves to Contents/Resources/
+	// (where game assets are staged); on non-bundle binaries it resolves to the
+	// executable's directory. Prefer it when the directory exists, falling back
+	// to the executable's own directory if Resources/ hasn't been created yet.
+	if (const char *base = SDL_GetBasePath())
+	{
+		if (setWorkingDirectory(base))
+		{
+			return TRUE;
+		}
+	}
+#endif
+
+	Char buffer[kWorkingDirectoryBufferSize];
 	const DWORD len = GetModuleFileName(nullptr, buffer, ARRAY_SIZE(buffer));
 	if (len == 0)
 	{

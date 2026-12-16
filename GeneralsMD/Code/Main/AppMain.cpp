@@ -95,13 +95,26 @@ extern Int GameMain();
 int main(int argc, char *argv[])
 {
 	int exitcode = 1;
+	struct CriticalSectionGuard
+	{
+		CriticalSectionGuard()
+		{
+			TheAsciiStringCriticalSection = &critSec1;
+			TheUnicodeStringCriticalSection = &critSec2;
+			TheDmaCriticalSection = &critSec3;
+			TheMemoryPoolCriticalSection = &critSec4;
+		}
+		~CriticalSectionGuard()
+		{
+			TheAsciiStringCriticalSection = nullptr;
+			TheUnicodeStringCriticalSection = nullptr;
+			TheDmaCriticalSection = nullptr;
+			TheMemoryPoolCriticalSection = nullptr;
+		}
+	} critSecGuard;
+
 	try
 	{
-		TheAsciiStringCriticalSection = &critSec1;
-		TheUnicodeStringCriticalSection = &critSec2;
-		TheDmaCriticalSection = &critSec3;
-		TheMemoryPoolCriticalSection = &critSec4;
-
 		initMemoryManager();
 
 #if defined(RTS_DEBUG) && defined(_MSC_VER)
@@ -110,15 +123,6 @@ int main(int argc, char *argv[])
 		tmpFlag &= ~_CRTDBG_CHECK_CRT_DF;
 		_CrtSetDbgFlag(tmpFlag);
 #endif
-
-		if (const char *base = SDL_GetBasePath())
-		{
-#ifdef _WIN32
-			SetCurrentDirectoryA(base);
-#else
-			(void)chdir(base);
-#endif
-		}
 
 		CommandLine::parseCommandLineForStartup();
 
@@ -237,11 +241,6 @@ int main(int argc, char *argv[])
 		}
 		SDL_Quit();
 	}
-
-	TheAsciiStringCriticalSection = nullptr;
-	TheUnicodeStringCriticalSection = nullptr;
-	TheDmaCriticalSection = nullptr;
-	TheMemoryPoolCriticalSection = nullptr;
 
 	return exitcode;
 }

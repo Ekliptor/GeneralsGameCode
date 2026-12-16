@@ -704,6 +704,8 @@ protected:
 	// unlike the matching renderstates which vary based on shader settings.
 	static bool								FogEnable;
 	static D3DCOLOR						FogColor;
+	static float							FogStart;
+	static float							FogEnd;
 
 	static DX8FrameStatistics			FrameStatistics;
 	static bool								CurrentDX8LightEnables[4];
@@ -841,6 +843,8 @@ WWINLINE void DX8Wrapper::Set_Fog(bool enable, const Vector3 &color, float start
 	// Set global states
 	FogEnable = enable;
 	FogColor = Convert_Color(color,0.0f);
+	FogStart = start;
+	FogEnd = end;
 
 	// Invalidate the current shader (since the renderstates set by the shader
 	// depend on the global fog settings as well as the actual shader settings)

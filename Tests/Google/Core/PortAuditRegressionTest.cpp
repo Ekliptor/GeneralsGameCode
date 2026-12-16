@@ -30,8 +30,10 @@
 #include <Utility/socket_compat.h>
 
 #include "Common/GlobalData.h"
+#include "Common/RegistryStore.h"
 #include "Common/UnicodeString.h"
 #include "Common/UserPreferences.h"
+#include "Common/WorkingDirectory.h"
 #include "GameNetwork/LANAPI.h"
 #include "GameNetwork/NetworkDefs.h"
 #include "GameNetwork/Transport.h"
@@ -177,4 +179,26 @@ TEST(PortAuditRegression, UserPreferencesHandlesMalformedLinesAndNestedWrite)
 	EXPECT_EQ(reader.getAsciiString(AsciiString("SavedKey"), AsciiString("")), AsciiString("SavedVal"));
 	EXPECT_EQ(reader.getAsciiString(AsciiString("ValidKey"), AsciiString("")), AsciiString("ValidValue"));
 	EXPECT_EQ(reader.getAsciiString(AsciiString("LineWithoutEquals"), AsciiString("missing")), AsciiString("missing"));
+}
+
+TEST(PortAuditRegression, RegistryStoreAndUserDataDirPaths)
+{
+	ASSERT_NE(TheGlobalData, nullptr);
+	// Both Generals and Zero Hour must initialize a non-empty user data dir before INI parsing
+	// so early crash logs never write into the app bundle or working directory.
+	EXPECT_FALSE(TheGlobalData->getPath_UserData().isEmpty());
+
+	RegistryStore* primary = RegistryStore::get();
+	RegistryStore* generals = RegistryStore::getGenerals();
+	ASSERT_NE(primary, nullptr);
+	ASSERT_NE(generals, nullptr);
+#if defined(RTS_ZEROHOUR)
+	EXPECT_NE(primary, generals);
+#else
+	EXPECT_EQ(primary, generals);
+#endif
+
+	const std::filesystem::path prevCwd = std::filesystem::current_path();
+	EXPECT_TRUE(rts::WorkingDirectory::setStartupWorkingDirectory());
+	std::filesystem::current_path(prevCwd);
 }

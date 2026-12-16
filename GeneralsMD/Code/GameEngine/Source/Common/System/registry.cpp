@@ -34,6 +34,8 @@
 
 Bool GetStringFromGeneralsRegistry(AsciiString path, AsciiString key, AsciiString& val)
 {
+	if (RegistryStore::getGenerals()->getString(path, key, val))
+		return TRUE;
 	return RegistryStore::get()->getString(path, key, val);
 }
 
