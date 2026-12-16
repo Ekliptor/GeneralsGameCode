@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include "PreRTS.h"
+#include "Precompiled/PreRTS.h"
 #include "OpenALAudioDevice/OpenALAudioStream.h"
 
 OpenALAudioStream::OpenALAudioStream()

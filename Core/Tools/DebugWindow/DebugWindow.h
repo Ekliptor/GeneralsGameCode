@@ -38,8 +38,8 @@ class CDebugWindowApp : public CWinApp
 {
 	public:
 		CDebugWindowApp();
-		~CDebugWindowApp();
-		DebugWindowDialog* GetDialogWindow(void);
+		~CDebugWindowApp() override;
+		DebugWindowDialog* GetDialogWindow();
 		void SetDialogWindow(DebugWindowDialog* pWnd);
 
 	protected:

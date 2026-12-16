@@ -110,7 +110,7 @@ static void writeBufferToFile( FILE *fp, char *buffer )
 // clearBufferToSpaces ========================================================
 /** Clear the buffer to all spaces */
 //=============================================================================
-static void clearBufferToSpaces( void )
+static void clearBufferToSpaces()
 {
 	Int i;
 
@@ -710,13 +710,13 @@ static Bool saveComboBoxData( GameWindow *window, FILE *fp, Int dataIndent )
 
 	sprintf( &buffer[ dataIndent ], "COMBOBOXDATA = ISEDITABLE: %d,\n", comboData->isEditable );
 	writeBufferToFile( fp, buffer );
-	sprintf( &buffer[ dataIndent ], "              MAXCHARS: %d,\n", comboData->maxChars );
+	sprintf( &buffer[ dataIndent ], "               MAXCHARS: %d,\n", comboData->maxChars );
 	writeBufferToFile( fp, buffer );
-	sprintf( &buffer[ dataIndent ], "              MAXDISPLAY: %d,\n", comboData->maxDisplay );
+	sprintf( &buffer[ dataIndent ], "               MAXDISPLAY: %d,\n", comboData->maxDisplay );
 	writeBufferToFile( fp, buffer );
-	sprintf( &buffer[ dataIndent ], "              ASCIIONLY: %d,\n", comboData->asciiOnly );
+	sprintf( &buffer[ dataIndent ], "               ASCIIONLY: %d,\n", comboData->asciiOnly );
 	writeBufferToFile( fp, buffer );
-	sprintf( &buffer[ dataIndent ], "              LETTERSANDNUMBERS: %d;\n", comboData->lettersAndNumbersOnly );
+	sprintf( &buffer[ dataIndent ], "               LETTERSANDNUMBERS: %d;\n", comboData->lettersAndNumbersOnly );
 	writeBufferToFile( fp, buffer );
 
 	//Save the dropDownButton draw data for the combo box
@@ -1021,7 +1021,8 @@ static Bool saveWindow( FILE *fp, GameWindow *window, Int indent )
 	saveDrawData( "HILITEDRAWDATA", window, fp, dataIndent );
 
 	if( BitIsSet( window->winGetStyle(), GWS_TAB_CONTROL ) )
-	{//Seems cleaner to put this before the children list since this Gadget needs both
+	{
+		//Seems cleaner to put this before the children list since this Gadget needs both
 		saveGadgetData( window, fp, dataIndent );
 	}
 

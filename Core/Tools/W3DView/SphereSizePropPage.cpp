@@ -26,6 +26,8 @@
 #include "Utils.h"
 #include "ScaleDialog.h"
 
+#include <Utility/algorithm_adapter.h>
+
 #ifdef RTS_DEBUG
 #define new DEBUG_NEW
 #undef THIS_FILE
@@ -61,7 +63,6 @@ SphereSizePropPageClass::SphereSizePropPageClass (SphereRenderObjClass *sphere)
 	//}}AFX_DATA_INIT
 
 	Initialize ();
-	return ;
 }
 
 
@@ -70,9 +71,8 @@ SphereSizePropPageClass::SphereSizePropPageClass (SphereRenderObjClass *sphere)
 //	~SphereSizePropPageClass
 //
 /////////////////////////////////////////////////////////////
-SphereSizePropPageClass::~SphereSizePropPageClass (void)
+SphereSizePropPageClass::~SphereSizePropPageClass ()
 {
-	return ;
 }
 
 
@@ -90,7 +90,6 @@ SphereSizePropPageClass::DoDataExchange (CDataExchange* pDX)
 	DDX_Control(pDX, IDC_SIZE_Y_SPIN, m_SizeYSpin);
 	DDX_Control(pDX, IDC_SIZE_X_SPIN, m_SizeXSpin);
 	//}}AFX_DATA_MAP
-	return ;
 }
 
 
@@ -107,7 +106,7 @@ END_MESSAGE_MAP()
 //
 /////////////////////////////////////////////////////////////
 void
-SphereSizePropPageClass::Initialize (void)
+SphereSizePropPageClass::Initialize ()
 {
 	m_ScaleChannel.Reset ();
 	m_OrigScaleChannel.Reset ();
@@ -122,8 +121,6 @@ SphereSizePropPageClass::Initialize (void)
 			m_OrigScaleChannel.Add_Key (m_RenderObj->Get_Scale (), 0);
 		}
 	}
-
-	return ;
 }
 
 
@@ -133,7 +130,7 @@ SphereSizePropPageClass::Initialize (void)
 //
 /////////////////////////////////////////////////////////////
 BOOL
-SphereSizePropPageClass::OnInitDialog (void)
+SphereSizePropPageClass::OnInitDialog ()
 {
 	// Allow the base class to process this message
 	CPropertyPage::OnInitDialog ();
@@ -259,7 +256,7 @@ SphereSizePropPageClass::OnInitDialog (void)
 //
 /////////////////////////////////////////////////////////////
 BOOL
-SphereSizePropPageClass::OnApply (void)
+SphereSizePropPageClass::OnApply ()
 {
 	// Allow the base class to process this message
 	return CPropertyPage::OnApply ();
@@ -272,10 +269,9 @@ SphereSizePropPageClass::OnApply (void)
 //
 /////////////////////////////////////////////////////////////
 void
-SphereSizePropPageClass::OnDestroy (void)
+SphereSizePropPageClass::OnDestroy ()
 {
 	CPropertyPage::OnDestroy();
-	return ;
 }
 
 
@@ -410,7 +406,7 @@ SphereSizePropPageClass::OnCommand
 //
 /////////////////////////////////////////////////////////////
 void
-SphereSizePropPageClass::OnCancel (void)
+SphereSizePropPageClass::OnCancel ()
 {
 	//
 	//	Reset the object to its original state
@@ -418,7 +414,6 @@ SphereSizePropPageClass::OnCancel (void)
 	m_RenderObj->Set_Scale_Channel (m_ScaleChannel);
 
 	CPropertyPage::OnCancel ();
-	return ;
 }
 
 
@@ -428,7 +423,7 @@ SphereSizePropPageClass::OnCancel (void)
 //
 /////////////////////////////////////////////////////////////
 void
-SphereSizePropPageClass::Update_Scale_Array (void)
+SphereSizePropPageClass::Update_Scale_Array ()
 {
 	m_ScaleChannel.Reset ();
 
@@ -478,7 +473,6 @@ SphereSizePropPageClass::Update_Scale_Array (void)
 	int x_index		= 0;
 	int y_index		= 0;
 	int z_index		= 0;
-	int list_index	= 0;
 	float x_val = x_values[0].Get_Value ();
 	float y_val = y_values[0].Get_Value ();
 	float z_val = z_values[0].Get_Value ();
@@ -507,9 +501,9 @@ SphereSizePropPageClass::Update_Scale_Array (void)
 			z_time = z_values[z_index].Get_Time ();
 		}
 
-		time = min (x_time, time);
-		time = min (y_time, time);
-		time = min (z_time, time);
+		time = std::min (time, x_time);
+		time = std::min (time, y_time);
+		time = std::min (time, z_time);
 
 		if (x_time == time) {
 			x_index ++;
@@ -541,7 +535,6 @@ SphereSizePropPageClass::Update_Scale_Array (void)
 	//
 	m_RenderObj->Set_Scale_Channel (m_ScaleChannel);
 	m_RenderObj->Restart_Animation ();
-	return ;
 }
 
 
@@ -563,5 +556,5 @@ Is_LERP
 {
 	float percent					= (curr_time - last_time) / (next_time - last_time);
 	float interpolated_value	= last_value + ((next_value-last_value) * percent);
-	return bool(WWMath::Fabs (interpolated_value - curr_value) < WWMATH_EPSILON);
+	return bool(WWMath::Fabsf (interpolated_value - curr_value) < WWMATH_EPSILON);
 }

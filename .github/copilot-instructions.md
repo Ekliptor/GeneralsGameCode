@@ -23,7 +23,7 @@ This is the **GeneralsGameCode** project - a community-driven effort to fix and 
 ### CMake Presets (Critical)
 - **vc6**: Visual Studio 6 compatible build (retail compatibility required)
 - **win32**: Modern Visual Studio 2022 build
-- **vc6-debug/vc6-profile**: Debug/profiling variants
+- **vc6-debug**: Debug variant
 - Use `cmake --preset <preset-name>` followed by `cmake --build build/<preset>`
 
 ### Build Commands
@@ -58,6 +58,7 @@ Common keywords: `@bugfix`, `@feature`, `@performance`, `@refactor`, `@tweak`, `
 - Types: `bugfix:`, `feat:`, `fix:`, `refactor:`, `perf:`, `build:`
 - Zero Hour changes take precedence over Generals
 - Changes must be identical between both games when applicable
+- Do not write `#<number>` in commit messages, pull request descriptions or comments unless you mean to link that exact issue or pull request. GitHub cross-links it permanently, even from forks. Number local items as `F7` or `item 7` instead
 
 ### Code Style
 - Maintain consistency with surrounding legacy code
@@ -74,10 +75,11 @@ generalszh.exe -jobs 4 -headless -replay subfolder/*.rep
 ```
 - Requires VC6 optimized build with RTS_BUILD_OPTION_DEBUG=OFF
 - Copies replays to `%USERPROFILE%/Documents/Command and Conquer Generals Zero Hour Data/Replays`
-- CI automatically tests GeneralsMD builds against known replays
+- For Generals, run `generalsv.exe` with replays in `%USERPROFILE%/Documents/Command and Conquer Generals Data/Replays`
+- CI automatically tests Generals and GeneralsMD builds against known replays
 
 ### Build Validation
-- CI tests multiple presets: vc6, vc6-profile, vc6-debug, win32 variants
+- CI tests multiple presets: vc6, vc6-debug, win32 variants
 - Path-based change detection triggers relevant builds
 - Tools and extras are built with `+t+e` flags
 
@@ -98,7 +100,6 @@ Core/
 ├── GameEngine/Include/Common/     # Shared interfaces
 ├── GameEngine/Include/GameLogic/  # Game simulation
 ├── GameEngine/Include/GameClient/ # Rendering/UI
-├── Libraries/Include/rts/         # RTS-specific utilities
 └── Libraries/Source/WWVegas/      # Graphics framework
 ```
 

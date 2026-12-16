@@ -30,20 +30,18 @@
  *                                                                                             *
  *                    $Revision:: 4                                                           $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "soundrobj.h"
 
 #if noWWAUDIO //(gth) removing dependency on wwaudio
 
-#include "AudibleSound.h"
-#include "Sound3D.h"
-#include "WWAudio.h"
-#include "ffactory.h"
-#include "WWFILE.h"
-#include "chunkio.h"
+#include "WWAudio/AudibleSound.h"
+#include "WWAudio/Sound3D.h"
+#include "WWAudio/WWAudio.h"
+#include "WWLib/ffactory.h"
+#include "WWLib/WWFILE.h"
+#include "WWLib/chunkio.h"
 #include "scene.h"
 
 
@@ -51,6 +49,57 @@
 //	Global variables
 //////////////////////////////////////////////////////////////////////////////////
 SoundRenderObjLoaderClass		_SoundRenderObjLoader;
+
+
+//////////////////////////////////////////////////////////////////////////////////
+//	Save/Load constants of W3D_CHUNK_SOUNDROBJ_DEFINITION
+//////////////////////////////////////////////////////////////////////////////////
+namespace SOUND_DEFINITION_SAVELOAD
+{
+	enum
+	{
+		CHUNKID_VARIABLES			= 0x00000100,
+		CHUNKID_BASE_CLASS		= 0x00000200,
+	};
+
+	enum
+	{
+		VARID_UNUSED1				= 0x01,
+		VARID_UNUSED2,
+		VARID_PRIORITY,
+		VARID_VOLUME,
+		VARID_PAN,
+		VARID_LOOP_COUNT,
+		VARID_DROP_OFF,
+		VARID_MAX_VOL,
+		VARID_TYPE,
+		VARID_IS3D,
+		VARID_FILENAME,
+		VARID_DISPLAY_TEXT,
+		VARID_LOGICAL_MASK,
+		VARID_LOGICAL_DELAY,
+		VARID_CREATE_LOGICAL,
+		VARID_LOGICAL_DROP_OFF,
+		VARID_SPHERE_COLOR,
+		VARID_START_OFFSET,
+		VARID_PITCH_FACTOR
+	};
+
+	//
+	//	CHUNKID_BASE_CLASS holds the ID and name that the sound had in Renegade's definition database.
+	//
+	enum
+	{
+		CHUNKID_BASE_VARIABLES	= 0x00000100,
+	};
+
+	enum
+	{
+		VARID_BASE_INSTANCEID	= 0x01,
+		VARID_BASE_XXX_PARENTID,
+		VARID_BASE_NAME,
+	};
+}
 
 
 //////////////////////////////////////////////////////////////////////////////////
@@ -63,7 +112,6 @@ SoundRenderObjClass::SoundRenderObjClass ()
 		Sound (nullptr),
 		IsInitialized (false)
 {
-	return ;
 }
 
 
@@ -78,7 +126,6 @@ SoundRenderObjClass::SoundRenderObjClass (const SoundRenderObjClass &src)
 		IsInitialized (false)
 {
 	(*this) = src;
-	return ;
 }
 
 
@@ -97,8 +144,6 @@ SoundRenderObjClass::~SoundRenderObjClass ()
 		Sound->Remove_From_Scene ();
 		REF_PTR_RELEASE (Sound);
 	}
-
-	return ;
 }
 
 
@@ -111,15 +156,13 @@ const SoundRenderObjClass &
 SoundRenderObjClass::operator= (const SoundRenderObjClass &src)
 {
 	//
-	//	Create a definition from the src sound object
+	//	Create the internal sound object from the settings of the src sound object
 	//
-	AudibleSoundDefinitionClass definition;
-	definition.Initialize_From_Sound (src.Sound);
-
-	//
-	//	Create the internal sound object from the definition
-	//
-	Set_Sound (&definition);
+	SoundRenderObjDefClass *definition = NEW_REF (SoundRenderObjDefClass, (src));
+	AudibleSoundClass *sound = definition->Create_Sound ();
+	Set_Sound (sound);
+	REF_PTR_RELEASE (sound);
+	REF_PTR_RELEASE (definition);
 
 	//
 	//	Copy the other misc settings
@@ -135,24 +178,16 @@ SoundRenderObjClass::operator= (const SoundRenderObjClass &src)
 //
 //////////////////////////////////////////////////////////////////////////////////
 void
-SoundRenderObjClass::Set_Sound (AudibleSoundDefinitionClass *definition)
+SoundRenderObjClass::Set_Sound (AudibleSoundClass *sound)
 {
 	//
 	//	Remove the old sound from the world (if necessary)
 	//
 	if (Sound != nullptr) {
 		Sound->Remove_From_Scene ();
-		REF_PTR_RELEASE (Sound);
 	}
 
-	//
-	//	Create the sound object from its definition
-	//
-	if (definition != nullptr) {
-		Sound = (AudibleSoundClass *)definition->Create ();
-	}
-
-	return ;
+	REF_PTR_SET (Sound, sound);
 }
 
 
@@ -174,8 +209,6 @@ SoundRenderObjClass::On_Frame_Update ()
 		Sound->Attach_To_Object (nullptr);
 		Sound->Remove_From_Scene ();
 	}
-
-	return ;
 }
 
 
@@ -197,8 +230,6 @@ SoundRenderObjClass::Set_Hidden (int onoff)
 		IsInitialized = true;
 		Update_On_Visibility ();
 	}
-
-	return ;
 }
 
 
@@ -220,8 +251,6 @@ SoundRenderObjClass::Set_Visible (int onoff)
 		IsInitialized = true;
 		Update_On_Visibility ();
 	}
-
-	return ;
 }
 
 
@@ -243,8 +272,6 @@ SoundRenderObjClass::Set_Animation_Hidden (int onoff)
 		IsInitialized = true;
 		Update_On_Visibility ();
 	}
-
-	return ;
 }
 
 
@@ -266,8 +293,6 @@ SoundRenderObjClass::Set_Force_Visible (int onoff)
 		IsInitialized = true;
 		Update_On_Visibility ();
 	}
-
-	return ;
 }
 
 
@@ -314,8 +339,6 @@ SoundRenderObjClass::Update_On_Visibility ()
 			Sound->Remove_From_Scene ();
 		}
 	}
-
-	return ;
 }
 
 
@@ -347,8 +370,6 @@ SoundRenderObjClass::Set_Flag (uint32 flag, bool onoff)
 	if (onoff) {
 		Flags |= flag;
 	}
-
-	return ;
 }
 
 
@@ -364,7 +385,6 @@ SoundRenderObjClass::Notify_Added (SceneClass *scene)
 	scene->Register (this, SceneClass::ON_FRAME_UPDATE);
 
 	Update_On_Visibility ();
-	return ;
 }
 
 
@@ -380,7 +400,6 @@ SoundRenderObjClass::Notify_Removed (SceneClass *scene)
 	RenderObjClass::Notify_Removed (scene);
 
 	Update_On_Visibility ();
-	return ;
 }
 
 
@@ -398,8 +417,6 @@ SoundRenderObjClass::Set_Transform (const Matrix3D &tm)
 		IsInitialized = true;
 		Update_On_Visibility ();
 	}
-
-	return ;
 }
 
 
@@ -417,8 +434,6 @@ SoundRenderObjClass::Set_Position (const Vector3 &pos)
 		IsInitialized = true;
 		Update_On_Visibility ();
 	}
-
-	return ;
 }
 
 
@@ -431,14 +446,27 @@ SoundRenderObjClass::Set_Position (const Vector3 &pos)
 
 //////////////////////////////////////////////////////////////////////////////////
 //
-//	SoundRenderObjDefClass
+//	SoundSettingsStruct
 //
 //////////////////////////////////////////////////////////////////////////////////
-SoundRenderObjDefClass::SoundRenderObjDefClass ()
-	:	Version (W3D_CURRENT_SOUNDROBJ_VERSION),
-		Flags (SoundRenderObjClass::FLAG_STOP_WHEN_HIDDEN)
+SoundRenderObjDefClass::SoundSettingsStruct::SoundSettingsStruct ()
+	:	Priority (0.5F),
+		Volume (1.0F),
+		Pan (0.5F),
+		LoopCount (1),
+		DropOffRadius (40.0F),
+		MaxVolRadius (20.0F),
+		Is3D (true),
+		Type (AudibleSoundClass::TYPE_SOUND_EFFECT),
+		StartOffset (0),
+		PitchFactor (1.0F),
+		LogicalTypeMask (0),
+		LogicalNotifyDelay (2),
+		LogicalDropOffRadius (-1.0F),
+		CreateLogical (false),
+		AttenuationSphereColor (0, 0.75F, 0.75F),
+		DefinitionID (0)
 {
-	return ;
 }
 
 
@@ -447,12 +475,23 @@ SoundRenderObjDefClass::SoundRenderObjDefClass ()
 //	SoundRenderObjDefClass
 //
 //////////////////////////////////////////////////////////////////////////////////
-SoundRenderObjDefClass::SoundRenderObjDefClass (SoundRenderObjClass &render_obj)
+SoundRenderObjDefClass::SoundRenderObjDefClass ()
+	:	Version (W3D_CURRENT_SOUNDROBJ_VERSION),
+		Flags (SoundRenderObjClass::FLAG_STOP_WHEN_HIDDEN)
+{
+}
+
+
+//////////////////////////////////////////////////////////////////////////////////
+//
+//	SoundRenderObjDefClass
+//
+//////////////////////////////////////////////////////////////////////////////////
+SoundRenderObjDefClass::SoundRenderObjDefClass (const SoundRenderObjClass &render_obj)
 	:	Version (W3D_CURRENT_SOUNDROBJ_VERSION),
 		Flags (SoundRenderObjClass::FLAG_STOP_WHEN_HIDDEN)
 {
 	Initialize (render_obj);
-	return ;
 }
 
 
@@ -466,7 +505,6 @@ SoundRenderObjDefClass::SoundRenderObjDefClass (const SoundRenderObjDefClass &sr
 		Flags (SoundRenderObjClass::FLAG_STOP_WHEN_HIDDEN)
 {
 	(*this) = src;
-	return ;
 }
 
 
@@ -477,7 +515,6 @@ SoundRenderObjDefClass::SoundRenderObjDefClass (const SoundRenderObjDefClass &sr
 //////////////////////////////////////////////////////////////////////////////////
 SoundRenderObjDefClass::~SoundRenderObjDefClass ()
 {
-	return ;
 }
 
 
@@ -489,7 +526,7 @@ SoundRenderObjDefClass::~SoundRenderObjDefClass ()
 const SoundRenderObjDefClass &
 SoundRenderObjDefClass::operator= (const SoundRenderObjDefClass &src)
 {
-	Definition	= src.Definition;
+	Settings		= src.Settings;
 	Version		= src.Version;
 	Name			= src.Name;
 	return (*this);
@@ -509,10 +546,67 @@ SoundRenderObjDefClass::Create ()
 	//
 	SoundRenderObjClass *render_obj = W3DNEW SoundRenderObjClass;
 	render_obj->Set_Name (Name);
-	render_obj->Set_Sound (&Definition);
+
+	AudibleSoundClass *sound = Create_Sound ();
+	render_obj->Set_Sound (sound);
+	REF_PTR_RELEASE (sound);
+
 	render_obj->Set_Flags (Flags);
 
 	return render_obj;
+}
+
+
+//////////////////////////////////////////////////////////////////////////////////
+//
+//	Create_Sound
+//
+//////////////////////////////////////////////////////////////////////////////////
+AudibleSoundClass *
+SoundRenderObjDefClass::Create_Sound () const
+{
+	AudibleSoundClass *new_sound = nullptr;
+
+	//
+	//	If this is a relative path, strip it off and assume
+	// the current directory is set correctly.
+	//
+	StringClass real_filename(Settings.Filename,true);
+	if (Settings.Filename.Get_Length () > 2 && Settings.Filename[1] != ':') {
+		real_filename = getFileName (Settings.Filename.str());
+	}
+
+	//
+	//	Should we create a 2D or 3D sound?
+	//
+	if (Settings.Is3D) {
+		new_sound = WWAudioClass::Get_Instance ()->Create_3D_Sound (real_filename, CLASSID_3D);
+	} else {
+		new_sound = WWAudioClass::Get_Instance ()->Create_Sound_Effect (real_filename);
+	}
+
+	//
+	//	Did we successfully create the sound?
+	//
+	if (new_sound != nullptr) {
+
+		//
+		//	Configure the sound
+		//
+		new_sound->Set_Type ((AudibleSoundClass::SOUND_TYPE)Settings.Type);
+		new_sound->Set_Priority (Settings.Priority);
+		new_sound->Set_Volume (Settings.Volume);
+		new_sound->Set_Loop_Count (Settings.LoopCount);
+		new_sound->Set_DropOff_Radius (Settings.DropOffRadius);
+		new_sound->Set_Start_Offset (Settings.StartOffset);
+		new_sound->Set_Pitch_Factor (Settings.PitchFactor);
+
+		if (Settings.Is3D) {
+			((Sound3DClass *)new_sound)->Set_Max_Vol_Radius (Settings.MaxVolRadius);
+		}
+	}
+
+	return new_sound;
 }
 
 
@@ -522,12 +616,43 @@ SoundRenderObjDefClass::Create ()
 //
 //////////////////////////////////////////////////////////////////////////////////
 void
-SoundRenderObjDefClass::Initialize (SoundRenderObjClass &render_obj)
+SoundRenderObjDefClass::Initialize (const SoundRenderObjClass &render_obj)
 {
 	//
-	//	Copy the settings from the sound object into our definition
+	// Read the settings from the sound object
 	//
-	Definition.Initialize_From_Sound (render_obj.Peek_Sound ());
+	AudibleSoundClass *sound = render_obj.Peek_Sound ();
+	if (sound != nullptr) {
+		Sound3DClass *sound_3d	= sound->As_Sound3DClass ();
+
+		//
+		//	Choose defaults for the values that we can't get from
+		// the sound.
+		//
+		Settings.LogicalDropOffRadius	= -1.0F;
+		Settings.LogicalNotifyDelay		= 2;
+		Settings.LogicalTypeMask			= 0;
+		Settings.CreateLogical				= false;
+		Settings.Pan							= 0.5F;
+		Settings.DisplayText				= "";
+
+		//
+		//	Copy the values that we can from the sound object
+		//
+		Settings.Filename			= sound->Get_Filename ();
+		Settings.DropOffRadius	= sound->Get_DropOff_Radius ();
+		Settings.Priority			= sound->Peek_Priority ();
+		Settings.Is3D				= (sound_3d != nullptr);
+		Settings.Type				= sound->Get_Type ();
+		Settings.LoopCount			= sound->Get_Loop_Count ();
+		Settings.Volume				= sound->Get_Volume ();
+		Settings.StartOffset		= sound->Get_Start_Offset ();
+		Settings.PitchFactor		= sound->Get_Pitch_Factor ();
+
+		if (sound_3d != nullptr) {
+			Settings.MaxVolRadius = sound_3d->Get_Max_Vol_Radius ();
+		}
+	}
 
 	//
 	//	Copy the flags from the render object
@@ -538,7 +663,6 @@ SoundRenderObjDefClass::Initialize (SoundRenderObjClass &render_obj)
 	//	Copy the name
 	//
 	Name = render_obj.Get_Name ();
-	return ;
 }
 
 
@@ -650,17 +774,99 @@ SoundRenderObjDefClass::Read_Definition (ChunkLoadClass &cload)
 	if (cload.Open_Chunk () &&
 	    (cload.Cur_Chunk_ID () == W3D_CHUNK_SOUNDROBJ_DEFINITION))
 	{
-		//
-		//	Ask the definition to load its settings from the chunk
-		//
-		if (Definition.Load (cload)) {
-			retval = WW3D_ERROR_OK;
+		using namespace SOUND_DEFINITION_SAVELOAD;
+
+		while (cload.Open_Chunk ()) {
+			switch (cload.Cur_Chunk_ID ()) {
+
+				case CHUNKID_VARIABLES:
+					Read_Settings (cload);
+					break;
+
+				case CHUNKID_BASE_CLASS:
+					Read_Base_Class (cload);
+					break;
+			}
+
+			cload.Close_Chunk ();
 		}
 
+		retval = WW3D_ERROR_OK;
 		cload.Close_Chunk ();
 	}
 
 	return retval;
+}
+
+
+///////////////////////////////////////////////////////////////////////////////////
+//
+//	Read_Settings
+//
+///////////////////////////////////////////////////////////////////////////////////
+void
+SoundRenderObjDefClass::Read_Settings (ChunkLoadClass &cload)
+{
+	using namespace SOUND_DEFINITION_SAVELOAD;
+
+	//
+	//	Loop through all the microchunks that define the variables
+	//
+	while (cload.Open_Micro_Chunk ()) {
+		switch (cload.Cur_Micro_Chunk_ID ()) {
+
+			READ_MICRO_CHUNK (cload, VARID_PRIORITY,					Settings.Priority)
+			READ_MICRO_CHUNK (cload, VARID_VOLUME,						Settings.Volume)
+			READ_MICRO_CHUNK (cload, VARID_PAN,							Settings.Pan)
+			READ_MICRO_CHUNK (cload, VARID_LOOP_COUNT,				Settings.LoopCount)
+			READ_MICRO_CHUNK (cload, VARID_DROP_OFF,					Settings.DropOffRadius)
+			READ_MICRO_CHUNK (cload, VARID_MAX_VOL,					Settings.MaxVolRadius)
+			READ_MICRO_CHUNK (cload, VARID_TYPE,						Settings.Type)
+			READ_MICRO_CHUNK (cload, VARID_IS3D,						Settings.Is3D)
+			READ_MICRO_CHUNK_WWSTRING (cload, VARID_FILENAME,		Settings.Filename)
+			READ_MICRO_CHUNK_WWSTRING (cload, VARID_DISPLAY_TEXT,	Settings.DisplayText)
+			READ_MICRO_CHUNK (cload, VARID_LOGICAL_MASK,				Settings.LogicalTypeMask)
+			READ_MICRO_CHUNK (cload, VARID_LOGICAL_DELAY,			Settings.LogicalNotifyDelay)
+			READ_MICRO_CHUNK (cload, VARID_CREATE_LOGICAL,			Settings.CreateLogical)
+			READ_MICRO_CHUNK (cload, VARID_LOGICAL_DROP_OFF,		Settings.LogicalDropOffRadius)
+			READ_MICRO_CHUNK (cload, VARID_SPHERE_COLOR,				Settings.AttenuationSphereColor)
+			READ_MICRO_CHUNK (cload, VARID_START_OFFSET,				Settings.StartOffset);
+			READ_MICRO_CHUNK (cload, VARID_PITCH_FACTOR,				Settings.PitchFactor);
+		}
+
+		cload.Close_Micro_Chunk ();
+	}
+}
+
+
+///////////////////////////////////////////////////////////////////////////////////
+//
+//	Read_Base_Class
+//
+///////////////////////////////////////////////////////////////////////////////////
+void
+SoundRenderObjDefClass::Read_Base_Class (ChunkLoadClass &cload)
+{
+	using namespace SOUND_DEFINITION_SAVELOAD;
+
+	while (cload.Open_Chunk ()) {
+		switch (cload.Cur_Chunk_ID ()) {
+
+			case CHUNKID_BASE_VARIABLES:
+				while (cload.Open_Micro_Chunk ()) {
+					switch (cload.Cur_Micro_Chunk_ID ()) {
+
+						READ_MICRO_CHUNK (cload, VARID_BASE_INSTANCEID, Settings.DefinitionID)
+						READ_MICRO_CHUNK_WWSTRING (cload, VARID_BASE_NAME, Settings.DefinitionName)
+					}
+
+					cload.Close_Micro_Chunk ();
+				}
+				break;
+		}
+
+		cload.Close_Chunk ();
+	}
 }
 
 
@@ -717,13 +923,75 @@ SoundRenderObjDefClass::Write_Definition (ChunkSaveClass &csave)
 	// Save the definition to its own chunk
 	//
 	if (csave.Begin_Chunk (W3D_CHUNK_SOUNDROBJ_DEFINITION) == TRUE) {
-		if (Definition.Save (csave)) {
-			retval = WW3D_ERROR_OK;
-		}
+		using namespace SOUND_DEFINITION_SAVELOAD;
+
+		csave.Begin_Chunk (CHUNKID_VARIABLES);
+		Write_Settings (csave);
+		csave.End_Chunk ();
+
+		csave.Begin_Chunk (CHUNKID_BASE_CLASS);
+		Write_Base_Class (csave);
+		csave.End_Chunk ();
+
+		retval = WW3D_ERROR_OK;
 		csave.End_Chunk ();
 	}
 
 	return retval;
+}
+
+
+///////////////////////////////////////////////////////////////////////////////////
+//
+//	Write_Settings
+//
+///////////////////////////////////////////////////////////////////////////////////
+void
+SoundRenderObjDefClass::Write_Settings (ChunkSaveClass &csave)
+{
+	using namespace SOUND_DEFINITION_SAVELOAD;
+
+	//
+	//	Save the audible variables
+	//
+	WRITE_MICRO_CHUNK (csave, VARID_PRIORITY,						Settings.Priority)
+	WRITE_MICRO_CHUNK (csave, VARID_VOLUME,						Settings.Volume)
+	WRITE_MICRO_CHUNK (csave, VARID_PAN,							Settings.Pan)
+	WRITE_MICRO_CHUNK (csave, VARID_LOOP_COUNT,					Settings.LoopCount)
+	WRITE_MICRO_CHUNK (csave, VARID_DROP_OFF,						Settings.DropOffRadius)
+	WRITE_MICRO_CHUNK (csave, VARID_MAX_VOL,						Settings.MaxVolRadius)
+	WRITE_MICRO_CHUNK (csave, VARID_TYPE,							Settings.Type)
+	WRITE_MICRO_CHUNK (csave, VARID_IS3D,							Settings.Is3D)
+	WRITE_MICRO_CHUNK_WWSTRING (csave, VARID_FILENAME,			Settings.Filename)
+	WRITE_MICRO_CHUNK_WWSTRING (csave, VARID_DISPLAY_TEXT,	Settings.DisplayText)
+	WRITE_MICRO_CHUNK (csave, VARID_START_OFFSET,				Settings.StartOffset);
+	WRITE_MICRO_CHUNK (csave, VARID_PITCH_FACTOR,				Settings.PitchFactor);
+
+	//
+	//	Save the logical variables
+	//
+	WRITE_MICRO_CHUNK (csave, VARID_LOGICAL_MASK,				Settings.LogicalTypeMask)
+	WRITE_MICRO_CHUNK (csave, VARID_LOGICAL_DELAY,				Settings.LogicalNotifyDelay)
+	WRITE_MICRO_CHUNK (csave, VARID_CREATE_LOGICAL,				Settings.CreateLogical)
+	WRITE_MICRO_CHUNK (csave, VARID_LOGICAL_DROP_OFF,			Settings.LogicalDropOffRadius)
+	WRITE_MICRO_CHUNK (csave, VARID_SPHERE_COLOR,				Settings.AttenuationSphereColor)
+}
+
+
+///////////////////////////////////////////////////////////////////////////////////
+//
+//	Write_Base_Class
+//
+///////////////////////////////////////////////////////////////////////////////////
+void
+SoundRenderObjDefClass::Write_Base_Class (ChunkSaveClass &csave)
+{
+	using namespace SOUND_DEFINITION_SAVELOAD;
+
+	csave.Begin_Chunk (CHUNKID_BASE_VARIABLES);
+	WRITE_MICRO_CHUNK (csave, VARID_BASE_INSTANCEID, Settings.DefinitionID);
+	WRITE_MICRO_CHUNK_WWSTRING (csave, VARID_BASE_NAME, Settings.DefinitionName);
+	csave.End_Chunk ();
 }
 
 

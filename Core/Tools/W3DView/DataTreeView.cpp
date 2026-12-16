@@ -30,31 +30,29 @@
  *                                                                                             *
  *                    $Revision:: 35                                                          $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 
 #include "StdAfx.h"
 #include "W3DView.h"
 #include "DataTreeView.h"
-#include "rendobj.h"
+#include "WW3D2/rendobj.h"
 #include "ViewerAssetMgr.h"
 #include "Globals.h"
 #include "W3DViewDoc.h"
 #include "MainFrm.h"
-#include "distlod.h"
-#include "animobj.h"
-#include "hcanim.h"
+#include "WW3D2/distlod.h"
+#include "WW3D2/animobj.h"
+#include "WW3D2/hcanim.h"
 #include "AssetInfo.h"
 #include "Utils.h"
-#include "Vector.h"
-#include "part_emt.h"
-#include "agg_def.h"
-#include "bmp2d.h"
-#include "hlod.h"
+#include "WWLib/Vector.h"
+#include "WW3D2/part_emt.h"
+#include "WW3D2/agg_def.h"
+#include "WW3D2/bmp2d.h"
+#include "WW3D2/hlod.h"
 #include "ViewerScene.h"
-#include "texture.h"
+#include "WW3D2/texture.h"
 
 #ifdef RTS_DEBUG
 #define new DEBUG_NEW
@@ -80,7 +78,7 @@ IMPLEMENT_DYNCREATE(CDataTreeView, CTreeView)
 //  CDataTreeView
 //
 ////////////////////////////////////////////////////////////////////////////
-CDataTreeView::CDataTreeView (void)
+CDataTreeView::CDataTreeView ()
         : m_hMaterialsRoot (nullptr),
 			 m_hMeshRoot  (nullptr),
 			 m_hMeshCollectionRoot (nullptr),
@@ -102,7 +100,6 @@ CDataTreeView::CDataTreeView (void)
 			 m_RestrictAnims (true)
 
 {
-    return ;
 }
 
 
@@ -110,9 +107,8 @@ CDataTreeView::CDataTreeView (void)
 //
 //  ~CDataTreeView
 //
-CDataTreeView::~CDataTreeView (void)
+CDataTreeView::~CDataTreeView ()
 {
-    return ;
 }
 
 
@@ -133,7 +129,6 @@ END_MESSAGE_MAP()
 void
 CDataTreeView::OnDraw (CDC *pDC)
 {
-	return ;
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -175,13 +170,12 @@ CDataTreeView::PreCreateWindow (CREATESTRUCT& cs)
 //  OnInitialUpdate
 //
 void
-CDataTreeView::OnInitialUpdate (void)
+CDataTreeView::OnInitialUpdate ()
 {
 	// Allow the base class to process this message
     CTreeView::OnInitialUpdate ();
 
 	// TODO: Add your specialized code here and/or call the base class
-	return ;
 }
 
 
@@ -190,7 +184,7 @@ CDataTreeView::OnInitialUpdate (void)
 //  CreateRootNodes
 //
 void
-CDataTreeView::CreateRootNodes (void)
+CDataTreeView::CreateRootNodes ()
 {
 	// Insert all the root nodes
 	m_hMaterialsRoot		= GetTreeCtrl ().InsertItem ("Materials", m_iMaterialIcon, m_iMaterialIcon);
@@ -202,7 +196,6 @@ CDataTreeView::CreateRootNodes (void)
 	m_hEmitterRoot			= GetTreeCtrl ().InsertItem ("Emitter", m_iEmitterIcon, m_iEmitterIcon);
 	m_hPrimitivesRoot		= GetTreeCtrl ().InsertItem ("Primitives", m_iPrimitivesIcon, m_iPrimitivesIcon);
 	m_hSoundRoot			= GetTreeCtrl ().InsertItem ("Sounds", m_iSoundIcon, m_iSoundIcon);
-	return ;
 }
 
 
@@ -248,7 +241,7 @@ CDataTreeView::OnCreate (LPCREATESTRUCT lpCreateStruct)
 //  Load_Materials_Into_Tree
 //
 void
-CDataTreeView::Load_Materials_Into_Tree (void)
+CDataTreeView::Load_Materials_Into_Tree ()
 {
 	// Get an iterator from the asset manager that we can
 	// use to enumerate the currently loaded textures
@@ -272,12 +265,10 @@ CDataTreeView::Load_Materials_Into_Tree (void)
 
 			// Allocate a new asset information class to associate with this entry
 			ptexture->Add_Ref ();
-			AssetInfoClass *asset_info = new AssetInfoClass (texture_name, TypeMaterial, nullptr, (DWORD)ptexture);
-			GetTreeCtrl ().SetItemData (tree_item, (ULONG)asset_info);
+			AssetInfoClass *asset_info = new AssetInfoClass (texture_name, TypeMaterial, nullptr, (uintptr_t)ptexture);
+			GetTreeCtrl ().SetItemData (tree_item, (uintptr_t)asset_info);
 		}
 	}
-
-	return ;
 }
 
 
@@ -286,7 +277,7 @@ CDataTreeView::Load_Materials_Into_Tree (void)
 //  LoadAssetsIntoTree
 //
 void
-CDataTreeView::LoadAssetsIntoTree (void)
+CDataTreeView::LoadAssetsIntoTree ()
 {
 	// Turn off repainting
 	GetTreeCtrl ().SetRedraw (FALSE);
@@ -401,7 +392,7 @@ CDataTreeView::LoadAssetsIntoTree (void)
 
 						// Allocate a new asset information class to associate with this entry
 						AssetInfoClass *asset_info = new AssetInfoClass (pszItemName, assetType);
-						GetTreeCtrl ().SetItemData (hItem, (ULONG)asset_info);
+						GetTreeCtrl ().SetItemData (hItem, (uintptr_t)asset_info);
 					}
 				}
 			}
@@ -434,7 +425,6 @@ CDataTreeView::LoadAssetsIntoTree (void)
 	// Force the window to be repainted
 	Invalidate (FALSE);
 	UpdateWindow ();
-	return ;
 }
 
 ////////////////////////////////////////////////////////////////////////////
@@ -442,7 +432,7 @@ CDataTreeView::LoadAssetsIntoTree (void)
 //  LoadAnimationsIntoTree
 //
 void
-CDataTreeView::LoadAnimationsIntoTree (void)
+CDataTreeView::LoadAnimationsIntoTree ()
 {
     // Get an iterator from the asset manager that we can
     // use to enumerate the currently loaded assets
@@ -480,7 +470,7 @@ CDataTreeView::LoadAnimationsIntoTree (void)
                         ASSERT (hAnimationNode != nullptr);
 
                         // Associate the items name with its entry
-                        GetTreeCtrl ().SetItemData (hAnimationNode, (ULONG)new AssetInfoClass (pszAnimName, TypeAnimation));
+                        GetTreeCtrl ().SetItemData (hAnimationNode, (uintptr_t)new AssetInfoClass (pszAnimName, TypeAnimation));
                     }
                 }
 
@@ -498,7 +488,7 @@ CDataTreeView::LoadAnimationsIntoTree (void)
                         ASSERT (hAnimationNode != nullptr);
 
                         // Associate the items name with its entry
-                        GetTreeCtrl ().SetItemData (hAnimationNode, (ULONG)new AssetInfoClass (pszAnimName, TypeAnimation));
+                        GetTreeCtrl ().SetItemData (hAnimationNode, (uintptr_t)new AssetInfoClass (pszAnimName, TypeAnimation));
                     }
                 }
 
@@ -516,7 +506,7 @@ CDataTreeView::LoadAnimationsIntoTree (void)
                         ASSERT (hAnimationNode != nullptr);
 
                         // Associate the items name with its entry
-                        GetTreeCtrl ().SetItemData (hAnimationNode, (ULONG)new AssetInfoClass (pszAnimName, TypeAnimation));
+                        GetTreeCtrl ().SetItemData (hAnimationNode, (uintptr_t)new AssetInfoClass (pszAnimName, TypeAnimation));
                     }
                 }
 
@@ -529,8 +519,6 @@ CDataTreeView::LoadAnimationsIntoTree (void)
         delete pAnimEnum;
         pAnimEnum = nullptr;
     }
-
-    return ;
 }
 
 ////////////////////////////////////////////////////////////////////////////
@@ -578,7 +566,7 @@ CDataTreeView::LoadAnimationsIntoTree (HTREEITEM hItem)
                         ASSERT (hAnimationNode != nullptr);
 
                         // Associate the items name with its entry
-                        GetTreeCtrl ().SetItemData (hAnimationNode, (ULONG)new AssetInfoClass (pszAnimName, TypeAnimation));
+                        GetTreeCtrl ().SetItemData (hAnimationNode, (uintptr_t)new AssetInfoClass (pszAnimName, TypeAnimation));
                     }
                 }
 
@@ -591,8 +579,6 @@ CDataTreeView::LoadAnimationsIntoTree (HTREEITEM hItem)
         delete pAnimEnum;
         pAnimEnum = nullptr;
     }
-
-    return ;
 }
 
 
@@ -731,8 +717,6 @@ CDataTreeView::Determine_Tree_Location
 			icon_index	= m_iLODIcon;
 			break;
 	}
-
-	return ;
 }
 
 
@@ -777,7 +761,7 @@ CDataTreeView::Add_Asset_To_Tree
 
 			// Associate the render object with its entry in the tree
 			AssetInfoClass *asset_info = new AssetInfoClass (name, type);
-			GetTreeCtrl ().SetItemData (htree_item, (ULONG)asset_info);
+			GetTreeCtrl ().SetItemData (htree_item, (uintptr_t)asset_info);
 
 			// Load the object's animations into the tree (if necessary)
 			if (asset_info->Can_Asset_Have_Animations ()) {
@@ -966,7 +950,6 @@ CDataTreeView::OnSelChanged
 	NM_TREEVIEW* pNMTreeView = (NM_TREEVIEW*)pNMHDR;
 	Display_Asset (pNMTreeView->itemNew.hItem);
 	(*pResult) = 0;
-	return ;
 }
 
 
@@ -1074,8 +1057,6 @@ CDataTreeView::Display_Asset (HTREEITEM htree_item)
 			}
 		}
 	}
-
-	return ;
 }
 
 
@@ -1106,7 +1087,6 @@ CDataTreeView::OnDeleteItem
 	// Reset the data associated with this entry
 	GetTreeCtrl ().SetItemData (pNMTreeView->itemOld.hItem, 0);
 	(*pResult) = 0;
-	return ;
 }
 
 
@@ -1115,7 +1095,7 @@ CDataTreeView::OnDeleteItem
 //  Get_Current_Asset_Info
 //
 AssetInfoClass *
-CDataTreeView::Get_Current_Asset_Info (void) const
+CDataTreeView::Get_Current_Asset_Info () const
 {
 	AssetInfoClass *asset_info = nullptr;
 
@@ -1137,7 +1117,7 @@ CDataTreeView::Get_Current_Asset_Info (void) const
 //  Get_Current_Render_Obj
 //
 RenderObjClass *
-CDataTreeView::Get_Current_Render_Obj (void) const
+CDataTreeView::Get_Current_Render_Obj () const
 {
 	RenderObjClass *prender_obj = nullptr;
 
@@ -1164,7 +1144,7 @@ CDataTreeView::Get_Current_Render_Obj (void) const
 //  GetCurrentSelectionName
 //
 LPCTSTR
-CDataTreeView::GetCurrentSelectionName (void)
+CDataTreeView::GetCurrentSelectionName ()
 {
 	LPCTSTR pname = nullptr;
 
@@ -1190,7 +1170,7 @@ CDataTreeView::GetCurrentSelectionName (void)
 //  GetCurrentSelectionType
 //
 ASSET_TYPE
-CDataTreeView::GetCurrentSelectionType (void)
+CDataTreeView::GetCurrentSelectionType ()
 {
 	ASSET_TYPE type = TypeUnknown;
 
@@ -1229,7 +1209,6 @@ CDataTreeView::OnDblclk
     }
 
 	(*pResult) = 0;
-    return ;
 }
 
 
@@ -1264,8 +1243,6 @@ CDataTreeView::Build_Render_Object_List
 			Build_Render_Object_List (asset_list, htree_item);
 		}
 	}
-
-	return ;
 }
 
 
@@ -1364,8 +1341,6 @@ CDataTreeView::Refresh_Asset
 		Invalidate (FALSE);
 		UpdateWindow ();
 	}
-
-	return ;
 }
 
 
@@ -1374,7 +1349,7 @@ CDataTreeView::Refresh_Asset
 //  Select_Next
 //
 void
-CDataTreeView::Select_Next (void)
+CDataTreeView::Select_Next ()
 {
 	//
 	//	Get the selected entry in the tree control
@@ -1390,8 +1365,6 @@ CDataTreeView::Select_Next (void)
 			GetTreeCtrl ().SelectItem (hitem);
 		}
 	}
-
-	return ;
 }
 
 
@@ -1400,7 +1373,7 @@ CDataTreeView::Select_Next (void)
 //  Select_Prev
 //
 void
-CDataTreeView::Select_Prev (void)
+CDataTreeView::Select_Prev ()
 {
 	//
 	//	Get the selected entry in the tree control
@@ -1416,8 +1389,6 @@ CDataTreeView::Select_Prev (void)
 			GetTreeCtrl ().SelectItem (hitem);
 		}
 	}
-
-	return ;
 }
 
 
@@ -1427,12 +1398,11 @@ CDataTreeView::Select_Prev (void)
 //
 ////////////////////////////////////////////////////////////////////////////
 void
-CDataTreeView::Reload_Lightmap_Models (void)
+CDataTreeView::Reload_Lightmap_Models ()
 {
 	Free_Child_Models (m_hMeshCollectionRoot);
 	Free_Child_Models (m_hHierarchyRoot);
 	Free_Child_Models (m_hMeshRoot);
-	return ;
 }
 
 
@@ -1459,8 +1429,6 @@ CDataTreeView::Free_Child_Models (HTREEITEM parent_item)
 			WW3DAssetManager::Get_Instance ()->Remove_Prototype (asset_info->Get_Name ());
 		}
 	}
-
-	return ;
 }
 
 
@@ -1488,8 +1456,6 @@ Set_Highest_LOD (RenderObjClass *render_obj)
 			((HLodClass *)render_obj)->Set_LOD_Level (((HLodClass *)render_obj)->Get_Lod_Count () - 1);
 		}
 	}
-
-	return ;
 }
 
 
@@ -1511,7 +1477,5 @@ CDataTreeView::Restrict_Anims (bool onoff)
 		CreateRootNodes ();
 		LoadAssetsIntoTree ();
 	}
-
-	return ;
 }
 

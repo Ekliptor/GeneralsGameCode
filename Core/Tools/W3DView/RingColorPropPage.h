@@ -22,7 +22,7 @@
 //
 
 #include "resource.h"
-#include "ringobj.h"
+#include "WW3D2/ringobj.h"
 #include "ColorBar.h"
 
 /////////////////////////////////////////////////////////////////////////////
@@ -37,7 +37,7 @@ class RingColorPropPageClass : public CPropertyPage
 // Construction
 public:
 	RingColorPropPageClass (RingRenderObjClass *ring = nullptr);
-	~RingColorPropPageClass ();
+	~RingColorPropPageClass () override;
 
 // Dialog Data
 	//{{AFX_DATA(RingColorPropPageClass)
@@ -51,18 +51,18 @@ public:
 	// ClassWizard generate virtual function overrides
 	//{{AFX_VIRTUAL(RingColorPropPageClass)
 	public:
-	virtual BOOL OnApply();
-	virtual void OnCancel();
+	virtual BOOL OnApply() override;
+	virtual void OnCancel() override;
 	protected:
-	virtual void DoDataExchange(CDataExchange* pDX);    // DDX/DDV support
-	virtual BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult);
+	virtual void DoDataExchange(CDataExchange* pDX) override;    // DDX/DDV support
+	virtual BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult) override;
 	//}}AFX_VIRTUAL
 
 // Implementation
 protected:
 	// Generated message map functions
 	//{{AFX_MSG(RingColorPropPageClass)
-	virtual BOOL OnInitDialog();
+	virtual BOOL OnInitDialog() override;
 	afx_msg void OnDestroy();
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()
@@ -78,18 +78,18 @@ public:
 	//	Inline accessors
 	//
 
-	RingRenderObjClass *		Get_Ring (void) const							{ return m_RenderObj; }
+	RingRenderObjClass *		Get_Ring () const							{ return m_RenderObj; }
 	void							Set_Ring (RingRenderObjClass *ring)	{ m_RenderObj = ring; Initialize (); }
-	bool							Is_Data_Valid (void) const						{ return m_bValid; }
+	bool							Is_Data_Valid () const						{ return m_bValid; }
 
 protected:
 
 	/////////////////////////////////////////////////////////
 	//	Protected methods
 	/////////////////////////////////////////////////////////
-	void				Initialize (void);
-	void				Update_Colors (void);
-	void				Update_Opacities (void);
+	void				Initialize ();
+	void				Update_Colors ();
+	void				Update_Opacities ();
 
 private:
 

@@ -30,22 +30,20 @@
  *                                                                                             *
  *                    $Revision:: 7                                                           $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #pragma once
 
-#include "always.h"
+#include "WWLib/always.h"
 #include "rendobj.h"
-#include "w3d_file.h"
-#include "shader.h"
+#include "WW3D2/w3d_file.h"
+#include "WW3D2/shader.h"
 #include "proto.h"
-#include "obbox.h"
-#include	"Vector3i.h"
-#include	"quat.h"
+#include "WWMath/obbox.h"
+#include	"WWMath/Vector3i.h"
+#include	"WWMath/quat.h"
 #include "prim_anim.h"
-#include "meshgeometry.h"
+#include "WW3D2/meshgeometry.h"
 
 class TextureClass;
 
@@ -208,8 +206,6 @@ SphereMeshClass::Set_DCG (bool is_additive, int index, float value)
 		dcg[index].Z = 1.0F;
 		dcg[index].W = value;
 	}
-
-	return ;
 }
 
 // Note: SPHERE_NUM_LOD does not include the null LOD.
@@ -435,9 +431,9 @@ public:
 /*
 ** Prototype for Sphere objects
 */
-class SpherePrototypeClass : public W3DMPO, public PrototypeClass
+class SpherePrototypeClass : public PrototypeClass
 {
-	W3DMPO_GLUE(SpherePrototypeClass)
+	W3DMPO_CODE(SpherePrototypeClass)
 public:
 	SpherePrototypeClass ();
 	SpherePrototypeClass (SphereRenderObjClass *sphere);

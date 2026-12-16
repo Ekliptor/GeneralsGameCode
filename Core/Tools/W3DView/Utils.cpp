@@ -29,12 +29,14 @@
 #include "MainFrm.h"
 #include "DataTreeView.h"
 #include "Utils.h"
-#include "texture.h"
-#include "assetmgr.h"
-#include "agg_def.h"
-#include "hlod.h"
+#include "WW3D2/texture.h"
+#include "WW3D2/assetmgr.h"
+#include "WW3D2/agg_def.h"
+#include "WW3D2/hlod.h"
 #include <VFW.h>
-#include "rcfile.h"
+#include "WWLib/rcfile.h"
+
+#include <Utility/algorithm_adapter.h>
 
 
 ////////////////////////////////////////////////////////////////////////////
@@ -43,7 +45,7 @@
 //
 ////////////////////////////////////////////////////////////////////////////
 CW3DViewDoc *
-GetCurrentDocument (void)
+GetCurrentDocument ()
 {
     // Assume failure
     CW3DViewDoc *pCDoc = nullptr;
@@ -105,8 +107,6 @@ CenterDialogAroundTreeView (HWND hDlg)
             }
         }
     }
-
-    return ;
 }
 
 /////////////////////////////////////////////////////////////
@@ -157,7 +157,6 @@ Paint_Gradient
 
     // Validate the contents of the window so the control won't paint itself
     ::ValidateRect (hWnd, nullptr);
-    return ;
 }
 
 
@@ -179,7 +178,6 @@ SetDlgItemFloat
 
 	// Pass the string onto the dialog control
 	::SetDlgItemText (hdlg, child_id, text);
-	return ;
 }
 
 
@@ -229,8 +227,6 @@ Initialize_Spinner
 	if (buddy != nullptr) {
 		::SetWindowFloat (*buddy, pos);
 	}
-
-	return ;
 }
 
 
@@ -260,15 +256,13 @@ Update_Spinner_Buddy (CSpinButtonCtrl &ctrl, int delta)
 			ctrl.GetRange32 (int_min, int_max);
 			float float_min = ((float)int_min) / 100;
 			float float_max = ((float)int_max) / 100;
-			value = max (float_min, value);
-			value = min (float_max, value);
+			value = std::max (value, float_min);
+			value = std::min (value, float_max);
 
 			// Pass the value onto the buddy window
 			::SetWindowFloat (*buddy, value);
 		}
 	}
-
-	return ;
 }
 
 
@@ -298,15 +292,13 @@ Update_Spinner_Buddy (HWND hspinner, int delta)
 			SendMessage (hspinner, UDM_GETRANGE32, (WPARAM)&int_min, (LPARAM)&int_max);
 			float float_min = ((float)int_min) / 100;
 			float float_max = ((float)int_max) / 100;
-			value = max (float_min, value);
-			value = min (float_max, value);
+			value = std::max (value, float_min);
+			value = std::min (value, float_max);
 
 			// Pass the value onto the buddy window
 			::SetWindowFloat (hbuddy_wnd, value);
 		}
 	}
-
-	return ;
 }
 
 
@@ -328,7 +320,6 @@ Enable_Dialog_Controls (HWND dlg,bool onoff)
 			::EnableWindow(child,onoff);
 		}
 	}
-	return ;
 }
 
 
@@ -349,7 +340,6 @@ SetWindowFloat
 
 	// Pass the string onto the window
 	::SetWindowText (hwnd, text);
-	return ;
 }
 
 
@@ -414,17 +404,7 @@ Filename_From_Asset_Name (LPCTSTR asset_name)
 CString
 Get_Filename_From_Path (LPCTSTR path)
 {
-	// Find the last occurrence of the directory deliminator
-	LPCTSTR filename = ::strrchr (path, '\\');
-	if (filename != nullptr) {
-		// Increment past the directory deliminator
-		filename ++;
-	} else {
-		filename = path;
-	}
-
-	// Return the filename part of the path
-	return CString (filename);
+	return CString (getFileName (path));
 }
 
 
@@ -440,7 +420,7 @@ Strip_Filename_From_Path (LPCTSTR path)
 	::lstrcpy (temp_path, path);
 
 	// Find the last occurrence of the directory deliminator
-	LPTSTR filename = ::strrchr (temp_path, '\\');
+	LPTSTR filename = getLastPathSeparator (temp_path);
 	if (filename != nullptr) {
 		// Strip off the filename
 		filename[0] = 0;
@@ -562,8 +542,6 @@ Build_Emitter_List
 			REF_PTR_RELEASE (psub_obj);
 		}
 	}
-
-	return ;
 }
 
 
@@ -625,8 +603,6 @@ Rename_Aggregate_Prototype
 			WW3DAssetManager::Get_Instance ()->Add_Prototype (proto);
 		}
 	}
-
-	return ;
 }
 
 
@@ -701,7 +677,7 @@ Get_File_Time
 //  Are_Glide_Drivers_Acceptable
 //
 bool
-Are_Glide_Drivers_Acceptable (void)
+Are_Glide_Drivers_Acceptable ()
 {
 	// Assume success
 	bool retval = true;
@@ -753,9 +729,9 @@ Load_RC_Texture (LPCTSTR resource_name)
 	//
 	//	Load the cursor file image from this binaries resources
 	//
-	ResourceFileClass resource_file (::AfxGetResourceHandle (), resource_name);
-	unsigned char *res_data = resource_file.Peek_Data ();
-	unsigned int data_size = resource_file.Size ();
+	//ResourceFileClass resource_file (::AfxGetResourceHandle (), resource_name);
+	//unsigned char *res_data = resource_file.Peek_Data ();
+	//unsigned int data_size = resource_file.Size ();
 
 	//
 	//	Create a texture from the raw image data
@@ -776,14 +752,12 @@ Load_RC_Texture (LPCTSTR resource_name)
 void
 Resolve_Path (CString &filename)
 {
-	if (filename.Find ('\\') == -1) {
+	if (getLastPathSeparator ((LPCTSTR)filename) == nullptr) {
 		char path[MAX_PATH];
 		::GetCurrentDirectory (MAX_PATH, path);
 		::Delimit_Path (path);
 		filename = CString (path) + filename;
 	}
-
-	return ;
 }
 
 
@@ -808,8 +782,6 @@ Find_Missing_Textures
 		Resolve_Path (full_path);
 		list.Add (full_path);
 	}
-
-	return ;
 }
 
 
@@ -865,7 +837,7 @@ Copy_File
 //
 ////////////////////////////////////////////////////////////////////////////
 CGraphicView *
-Get_Graphic_View (void)
+Get_Graphic_View ()
 {
 	CGraphicView *view = nullptr;
 

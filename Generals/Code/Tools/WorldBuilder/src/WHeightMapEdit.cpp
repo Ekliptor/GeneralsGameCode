@@ -34,7 +34,7 @@
 #include "Common/TerrainTypes.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/SidesList.h"
-#include "rendobj.h"
+#include "WW3D2/rendobj.h"
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "Common/WellKnownKeys.h"
@@ -43,15 +43,16 @@
 
 #include "Common/DataChunk.h"
 
+
 int WorldHeightMapEdit::m_numGlobalTextureClasses=0;
 TGlobalTextureClass WorldHeightMapEdit::m_globalTextureClasses[NUM_TEXTURE_CLASSES];
 /** Destructor -.
 */
-WorldHeightMapEdit::~WorldHeightMapEdit(void)
+WorldHeightMapEdit::~WorldHeightMapEdit()
 {
 }
 
-void WorldHeightMapEdit::shutdown(void)
+void WorldHeightMapEdit::shutdown()
 {
 	Int i, j;
 	for (i=0; i<m_numGlobalTextureClasses; i++) {
@@ -67,7 +68,7 @@ void WorldHeightMapEdit::shutdown(void)
 	PolygonTrigger::deleteTriggers();
 }
 
-void WorldHeightMapEdit::init(void)
+void WorldHeightMapEdit::init()
 {
 	Int i, j;
 	for (i=0; i<NUM_TEXTURE_CLASSES; i++) {
@@ -93,7 +94,7 @@ WorldHeightMapEdit::WorldHeightMapEdit(Int width, Int height, UnsignedByte initi
 		m_sourceTiles[i]=nullptr;
 		m_edgeTiles[i]=nullptr;
 	}
-	if (width<0 || height < 0) {
+	if (!isValidPlayableMapSize(width, height, border)) {
 		AfxMessageBox(IDS_BAD_VALUE);
 		return;
 	}
@@ -120,7 +121,7 @@ WorldHeightMapEdit::WorldHeightMapEdit(Int width, Int height, UnsignedByte initi
 	// Note - we have one less cell than the width & height. But for paranoia, allocate
 	// extra row. jba.
 	//
-	Int numBytesX = (m_width+1)/8;	//how many bytes to fit all bitflags
+	Int numBytesX = (m_width+7)/8;	//how many bytes to fit all bitflags
 	Int numBytesY = m_height;
 
 	m_flipStateWidth=numBytesX;
@@ -209,7 +210,7 @@ m_warnTooManyBlend(false)
 	// Note - we have one less cell than the width & height. But for paranoia, allocate
 	// extra row. jba.
 	//
-	Int numBytesX = (m_width+1)/8;	//how many bytes to fit all bitflags
+	Int numBytesX = (m_width+7)/8;	//how many bytes to fit all bitflags
 	Int numBytesY = m_height;
 
 	m_flipStateWidth=numBytesX;
@@ -320,10 +321,10 @@ WorldHeightMapEdit::WorldHeightMapEdit(ChunkInputStream *pStrm):
 	remapTextures
 		Remaps the textures in the map.
 */
-Bool WorldHeightMapEdit::remapTextures(void)
+Bool WorldHeightMapEdit::remapTextures()
 {
 	Int i;
-	Bool anyChanges;
+	Bool anyChanges = false;
 	for (i=0; i<m_numTextureClasses; i++) {
 		TerrainModal modalTerrainDlg(m_textureClasses[i].name, this);
 		if (IDOK==modalTerrainDlg.DoModal()) {
@@ -384,7 +385,7 @@ void WorldHeightMapEdit::loadBitmap(char *path, const char *uiName)
 }
 
 /// Load the available bitmap images.
-void WorldHeightMapEdit::loadBaseImages(void)
+void WorldHeightMapEdit::loadBaseImages()
 {
 
  	/// @todo - take this out when we are done evaluating terrain textures.
@@ -417,11 +418,8 @@ void WorldHeightMapEdit::loadDirectoryOfImages(const char *pFilePath)
 	char				fileBuf[_MAX_PATH];
 
 	strlcpy(dirBuf, pFilePath, ARRAY_SIZE(dirBuf));
-	int len = strlen(dirBuf);
-
-	if (len > 0 && dirBuf[len - 1] != '\\') {
-		dirBuf[len++] = '\\';
-		dirBuf[len] = 0;
+	if (!ensureTrailingSeparatorInPath(dirBuf, ARRAY_SIZE(dirBuf)).ok) {
+		return;
 	}
 
 	FilenameList filenameList;
@@ -433,8 +431,7 @@ void WorldHeightMapEdit::loadDirectoryOfImages(const char *pFilePath)
 	FilenameList::iterator it = filenameList.begin();
 	do {
 		AsciiString filename = *it;
-
-		snprintf(fileBuf, ARRAY_SIZE(fileBuf), "%s%s", dirBuf, filename.str());
+		strlcpy(fileBuf, filename.str(), ARRAY_SIZE(fileBuf));
 		loadBitmap(fileBuf, filename.str());
 
 		++it;
@@ -505,39 +502,6 @@ void WorldHeightMapEdit::loadImagesFromTerrainType( TerrainType *terrain )
 	m_numGlobalTextureClasses++;
 
 }
-
-
-Bool  WorldHeightMapEdit::getRawTileData(Short tileNdx, Int width,
-																				 UnsignedByte *buffer, Int bufLen)
-{
-	TileData *pSrc = nullptr;
-	if (tileNdx/4 < NUM_SOURCE_TILES) {
-		pSrc = m_sourceTiles[tileNdx/4];
-	}
-	if (bufLen < (width*width*TILE_BYTES_PER_PIXEL)) {
-		return(false);
-	}
-	if (pSrc && pSrc->hasRGBDataForWidth(2*width)) {
-		Int j;
-		UnsignedByte *pSrcData = pSrc->getRGBDataForWidth(2*width);
-		Int xOffset=0;
-		Int yOffset=0;
-		if (tileNdx & 1) xOffset = width;
-		if (tileNdx & 2) yOffset = width;
-		for (j=0; j<width; j++) {
-			UnsignedByte *pDestData = buffer;
-			pDestData += j*(width)*TILE_BYTES_PER_PIXEL;
-			UnsignedByte *pSrc = pSrcData;
-			pSrc += (j+yOffset)*width*TILE_BYTES_PER_PIXEL*2;
-			pSrc += xOffset*TILE_BYTES_PER_PIXEL;
-			memcpy(pDestData, pSrc, width*TILE_BYTES_PER_PIXEL);
-		}
-		return(true);
-	}
-	return(false);
-}
-
-
 
 UnsignedByte * WorldHeightMapEdit::getPointerToClassTileData(Int texClass)
 {
@@ -633,13 +597,28 @@ void WorldHeightMapEdit::saveToFile(DataChunkOutput &chunkWriter)
 	chunkWriter.closeDataChunk();
 
 	/***************BLEND TILE DATA ***************/
-	chunkWriter.openDataChunk("BlendTileData", K_BLEND_TILE_VERSION_7);
+#if RTS_GENERALS && RETAIL_COMPATIBLE_DATA
+	const DataChunkVersionType blendTileVersion = K_BLEND_TILE_VERSION_7;
+#else
+	const DataChunkVersionType blendTileVersion = K_BLEND_TILE_VERSION_8;
+#endif
+	chunkWriter.openDataChunk("BlendTileData", blendTileVersion);
 		chunkWriter.writeInt(m_dataSize);
 		chunkWriter.writeArrayOfBytes((char*)m_tileNdxes, m_dataSize*sizeof(Short));
 		chunkWriter.writeArrayOfBytes((char*)m_blendTileNdxes, m_dataSize*sizeof(Short));
 		chunkWriter.writeArrayOfBytes((char*)m_extraBlendTileNdxes, m_dataSize*sizeof(Short));
 		chunkWriter.writeArrayOfBytes((char*)m_cliffInfoNdxes, m_dataSize*sizeof(Short));
-		chunkWriter.writeArrayOfBytes((char*)m_cellCliffState, m_height*m_flipStateWidth);
+		if (blendTileVersion >= K_BLEND_TILE_VERSION_7) {
+			if (blendTileVersion == K_BLEND_TILE_VERSION_7) {
+				// Version 7 uses the legacy row width, even when the in-memory rows are wider.
+				Int byteWidth = (m_width+1)/8;
+				for (Int j=0; j<m_height; j++) {
+					chunkWriter.writeArrayOfBytes((char*)m_cellCliffState + j*m_flipStateWidth, byteWidth);
+				}
+			} else {
+				chunkWriter.writeArrayOfBytes((char*)m_cellCliffState, m_height*m_flipStateWidth);
+			}
+		}
 		chunkWriter.writeInt(m_numBitmapTiles);
 		chunkWriter.writeInt(m_numBlendedTiles);
 		chunkWriter.writeInt(m_numCliffInfo);
@@ -779,7 +758,8 @@ void WorldHeightMapEdit::saveToFile(DataChunkOutput &chunkWriter)
 
 			Int j=1;
 			for (; j<MAX_GLOBAL_LIGHTS; j++)
-			{	//save state of new lights added in version 3.
+			{
+				//save state of new lights added in version 3.
 				chunkWriter.writeReal(TheGlobalData->m_terrainObjectsLighting[i+TIME_OF_DAY_FIRST][j].ambient.red);
 				chunkWriter.writeReal(TheGlobalData->m_terrainObjectsLighting[i+TIME_OF_DAY_FIRST][j].ambient.green);
 				chunkWriter.writeReal(TheGlobalData->m_terrainObjectsLighting[i+TIME_OF_DAY_FIRST][j].ambient.blue);
@@ -822,7 +802,7 @@ void WorldHeightMapEdit::saveToFile(DataChunkOutput &chunkWriter)
 // duplicate - Makes a copy.
 // Returns null if allocation failed.
 
-WorldHeightMapEdit *WorldHeightMapEdit::duplicate(void)
+WorldHeightMapEdit *WorldHeightMapEdit::duplicate()
 {
 	WorldHeightMapEdit *newMap = new WorldHeightMapEdit(this);
 	if (newMap->m_data == nullptr) {
@@ -1065,12 +1045,14 @@ void WorldHeightMapEdit::blendTile(Int xIndex, Int yIndex, Int srcXIndex, Int sr
 	if (textureClass < 0) {
 		textureClass = getTextureClass(srcXIndex, srcYIndex);	//index into globalTextureClass
 	}
-	if (textureClass >= 0) {	//get index of sub-tile that would show up here if we continued tiling src.
+	if (textureClass >= 0) {
+		//get index of sub-tile that would show up here if we continued tiling src.
 		blendTileNdx = getBlendTileNdxForClass(xIndex, yIndex, textureClass);
 		DEBUG_ASSERTCRASH((blendTileNdx/4 < m_numBitmapTiles),("oops"));	//check it falls into one of the 64x64 tiles of textures used on map.
 	}
 
-	if (curTileNdx == blendTileNdx) {//destination already contains continuation of source tile so no blend needed.
+	if (curTileNdx == blendTileNdx) {
+		//destination already contains continuation of source tile so no blend needed.
 		m_tileNdxes[ndx] = blendTileNdx;
 		m_blendTileNdxes[ndx] = 0;
 		m_extraBlendTileNdxes[ndx] = 0;
@@ -1130,7 +1112,7 @@ void WorldHeightMapEdit::blendSpecificTiles(Int xIndex, Int yIndex, Int srcXInde
 	blendInfo.customBlendEdgeClass = edgeClass;
 
 	//Check if there is already a blend tile at the destination and record its flip state.
-	//We need to know this so that we don't accidentally apply a third blend layer with with
+	//We need to know this so that we don't accidentally apply a third blend layer with
 	//a different flip and introduce z-fighting over this tile.
 	Bool baseNeedsFlip = false;
 	UnsignedByte baseIsDiagonal = 0;
@@ -1148,7 +1130,8 @@ void WorldHeightMapEdit::blendSpecificTiles(Int xIndex, Int yIndex, Int srcXInde
 	}
 
 	Bool flipped = false;
-	if (srcYIndex == yIndex) {	//same vertical coordinates so horizontal blend
+	if (srcYIndex == yIndex) {
+		//same vertical coordinates so horizontal blend
 		blendInfo.horiz = true;
 		blendInfo.inverted = (srcXIndex < xIndex); //blend from opaque at left to transparent at right.
 		//check if this blend tile will end up in a third blend layer and if so, copy flip state
@@ -1160,7 +1143,8 @@ void WorldHeightMapEdit::blendSpecificTiles(Int xIndex, Int yIndex, Int srcXInde
 		blendInfo.inverted = (srcYIndex < yIndex);	//invert if blend from bottom to top
 		if (baseBlendInfo && baseNeedsFlip)
 			blendInfo.inverted |= FLIPPED_MASK;
-	} else {	//diagonal blends
+	} else {
+		//diagonal blends
 		if (srcXIndex > xIndex) {
 			blendInfo.rightDiagonal = true;
 		} else {
@@ -1168,7 +1152,8 @@ void WorldHeightMapEdit::blendSpecificTiles(Int xIndex, Int yIndex, Int srcXInde
 		}
 		blendInfo.inverted = (srcYIndex < yIndex);
 		blendInfo.longDiagonal = longDiagonal;
-		if (longDiagonal) {	// Flip it.
+		if (longDiagonal) {
+			// Flip it.
 			blendInfo.inverted = !blendInfo.inverted;
 			blendInfo.rightDiagonal = !blendInfo.rightDiagonal;
 			blendInfo.leftDiagonal = !blendInfo.leftDiagonal;
@@ -1194,13 +1179,20 @@ void WorldHeightMapEdit::blendSpecificTiles(Int xIndex, Int yIndex, Int srcXInde
 		Int ndx = (yIndex*m_width)+xIndex;
 		m_tileNdxes[ndx] = curTileNdx;
 		if (TheGlobalData->m_use3WayTerrainBlends && m_blendTileNdxes[ndx] != 0)
-		{	//this tile already has a blend applied to it.  So we put the new blend into the
+		{
+			//this tile already has a blend applied to it.  So we put the new blend into the
 			//secondary layer.
 			m_extraBlendTileNdxes[ndx]=newNdx;
 			//force the primary layer to flip if the extra blend layer needs flip.
 			//we only do this on vertical/horizontal base blends because they work in either flip cases.
 			if (flipped && !baseIsDiagonal)
-				m_blendedTiles[m_blendTileNdxes[ndx]].inverted |= FLIPPED_MASK;
+			{
+				//Find a new tile so as not to affect other cells using the base one.
+				TBlendTileInfo tempBlendTileInfo=m_blendedTiles[m_blendTileNdxes[ndx]];
+				tempBlendTileInfo.inverted |= FLIPPED_MASK;
+				Short newNdx = findOrCreateBlendTile(&tempBlendTileInfo);
+				m_blendTileNdxes[ndx] = newNdx;	//remap this tile to use a new one.
+			}
 		}
 		else
 			m_blendTileNdxes[ndx] = newNdx;
@@ -1519,7 +1511,8 @@ Bool WorldHeightMapEdit::floodFill(Int xIndex, Int yIndex, Int textureClass, Boo
 					setTileNdx(i, j, textureClass, false);
 					m_blendTileNdxes[ndx] = blendNdx;
 					m_cliffInfoNdxes[ndx] = 0; // remove any cliff adjustment as we are doing a new texture.
-				} else {	//adjust blended tiles so the blend texture matches the new filled texture
+				} else {
+					//adjust blended tiles so the blend texture matches the new filled texture
 					/* Check blend */
 					if (blendNdx == 0) continue; // no blend.
 					TBlendTileInfo blendInfo = m_blendedTiles[blendNdx];
@@ -1593,7 +1586,7 @@ Bool WorldHeightMapEdit::floodFill(Int xIndex, Int yIndex, Int textureClass, Boo
 	resetResources
 		releases textures so things like device reset can be done.
 */
-void WorldHeightMapEdit::resetResources(void)
+void WorldHeightMapEdit::resetResources()
 {
 	REF_PTR_RELEASE(m_terrainTex);
 	REF_PTR_RELEASE(m_alphaEdgeTex);
@@ -1603,7 +1596,7 @@ void WorldHeightMapEdit::resetResources(void)
 	reloadTextures
 		reloads textures from files.
 */
-void WorldHeightMapEdit::reloadTextures(void)
+void WorldHeightMapEdit::reloadTextures()
 {
 	Int i;
 	for (i=0; i<m_numGlobalTextureClasses; i++) {
@@ -1633,7 +1626,7 @@ void WorldHeightMapEdit::reloadTextures(void)
 	showTileStatusInfo
 		provides human readable tile statistics.
 */
-void WorldHeightMapEdit::showTileStatusInfo(void)
+void WorldHeightMapEdit::showTileStatusInfo()
 {
 	CString message;
 	Int tilesPerRow = TEXTURE_WIDTH/(2*TILE_PIXEL_EXTENT+TILE_OFFSET);
@@ -1670,7 +1663,7 @@ void WorldHeightMapEdit::setHeight(Int xIndex, Int yIndex, UnsignedByte height) 
 		This optimizes the tiles and blend tiles, recalculating them
 		and removing any unused ones.
 */
-Bool WorldHeightMapEdit::optimizeTiles(void)
+Bool WorldHeightMapEdit::optimizeTiles()
 {
 	// Run through all the tile indexes changing to tile classes.
 	Int i;
@@ -1730,7 +1723,8 @@ Bool WorldHeightMapEdit::optimizeTiles(void)
 				curBlendInfo.blendNdx = getBlendTileNdxForClass(x,y,curBlendInfo.blendNdx);
 
 				if (curBlendInfo.blendNdx == m_tileNdxes[i])
-				{	//Tile index same as blend index would mean same texture
+				{
+					//Tile index same as blend index would mean same texture
 					//blending into itself.  Should not happen.
 					newBlendNdx = 0;
 				}
@@ -1789,6 +1783,10 @@ Bool WorldHeightMapEdit::resize(Int newXSize, Int newYSize, Int newHeight, Int n
 							Bool anchorLeft, Bool anchorRight, Coord3D *pObjOffset)
 {
 	if (newBorder<0) newBorder = 0;
+	if (!isValidPlayableMapSize(newXSize, newYSize, newBorder)) {
+		AfxMessageBox(IDS_BAD_VALUE);
+		return(false);
+	}
 	newXSize += 2*newBorder;
 	newYSize += 2*newBorder;
 	Int newDataSize = newXSize*newYSize;
@@ -1827,7 +1825,7 @@ Bool WorldHeightMapEdit::resize(Int newXSize, Int newYSize, Int newHeight, Int n
 	Short *tileNdxes = new Short[newDataSize];
 	Short *blendTileNdxes = new Short[newDataSize];
 	Short *extraBlendTileNdxes = new Short[newDataSize];
-	UnsignedByte *data = new UnsignedByte[newDataSize];
+	UnsignedByte *data = new UnsignedByte[newDataSize + newXSize+1];
 	Short  *cliffInfoNdxes = new Short[newDataSize];
 
 	Int i, j;
@@ -1870,11 +1868,11 @@ Bool WorldHeightMapEdit::resize(Int newXSize, Int newYSize, Int newHeight, Int n
 		}
 	}
 
-	delete(m_tileNdxes);
-	delete(m_cliffInfoNdxes);
-	delete(m_blendTileNdxes);
-	delete(m_extraBlendTileNdxes);
-	delete(m_data);
+	delete[] m_tileNdxes;
+	delete[] m_cliffInfoNdxes;
+	delete[] m_blendTileNdxes;
+	delete[] m_extraBlendTileNdxes;
+	delete[] m_data;
 	m_tileNdxes = tileNdxes;
 	m_blendTileNdxes = blendTileNdxes;
 	m_extraBlendTileNdxes = extraBlendTileNdxes;
@@ -1884,13 +1882,15 @@ Bool WorldHeightMapEdit::resize(Int newXSize, Int newYSize, Int newHeight, Int n
 	m_height = newYSize;
 	m_borderSize = newBorder;
 	m_dataSize = newDataSize;
-	delete(m_cellCliffState);
-	delete(m_cellFlipState);
-	Int numBytesX = (m_width+1)/8;	//how many bytes to fit all bitflags
+	delete[] m_cellCliffState;
+	delete[] m_cellFlipState;
+	Int numBytesX = (m_width+7)/8;	//how many bytes to fit all bitflags
  	m_flipStateWidth=numBytesX;
 
 	m_cellFlipState	= MSGNEW("WorldHeightMapEdit::resize") UnsignedByte[numBytesX*m_height];
 	m_cellCliffState	= MSGNEW("WorldHeightMapEdit::resize") UnsignedByte[numBytesX*m_height];
+	memset(m_cellFlipState,0,numBytesX*m_height);
+	memset(m_cellCliffState,0,numBytesX*m_height);
 
 	// Verify index remapping
 	for(i=0; i<m_dataSize; i++) {
@@ -1944,7 +1944,7 @@ Int WorldHeightMapEdit::getFirstTile(Int textureClass)
 /**
  dbgVerifyAfterUndo - Verifies that the structure is consistent.
 */
-void WorldHeightMapEdit::dbgVerifyAfterUndo(void)
+void WorldHeightMapEdit::dbgVerifyAfterUndo()
 {
 #ifdef DEBUG_CRASHING
 	Int i, j;
@@ -2006,9 +2006,12 @@ void WorldHeightMapEdit::addObject(MapObject *pMapObj)
 	MapObject::TheMapObjectListPtr = newObj;
 }
 
-void WorldHeightMapEdit::removeFirstObject(void)
+void WorldHeightMapEdit::removeFirstObject()
 {
 	MapObject *firstObj = MapObject::TheMapObjectListPtr;
+	if (!firstObj) {
+		return;
+	}
 	MapObject::TheMapObjectListPtr = firstObj->getNext();
 	firstObj->setNextMap(nullptr); // so we don't delete the whole list.
 	deleteInstance(firstObj);
@@ -2019,7 +2022,7 @@ void WorldHeightMapEdit::removeFirstObject(void)
 //=============================================================================
 /** Selects any duplicate objects. */
 //=============================================================================
-Bool WorldHeightMapEdit::selectDuplicates(void)
+Bool WorldHeightMapEdit::selectDuplicates()
 {
 	const float DELTA =  0.05f;
 	MapObject *firstObj = MapObject::TheMapObjectListPtr;
@@ -2048,20 +2051,22 @@ Bool WorldHeightMapEdit::selectDuplicates(void)
 			}
 
 			if (pObj->getFlag(FLAG_ROAD_FLAGS)) {
-				if (pObj->getNext() == nullptr) continue;
 				if (!pObj->getFlag(FLAG_ROAD_POINT1)) {
 					continue;
 				}
 				if (!prevObj->getFlag(FLAG_ROAD_POINT1)) {
 					continue;
 				}
-				Coord3D nextLoc = *pObj->getNext()->getLocation();
-				prevObj = prevObj->getNext();
-				if (!prevObj) continue;
-				if (!prevObj->getFlag(FLAG_ROAD_POINT2)) {
+				MapObject *nextObj = pObj->getNext();
+				if (!nextObj || !nextObj->getFlag(FLAG_ROAD_POINT2)) {
 					continue;
 				}
-				prevLoc = *prevObj->getLocation();
+				MapObject *prevNextObj = prevObj->getNext();
+				if (!prevNextObj || !prevNextObj->getFlag(FLAG_ROAD_POINT2)) {
+					continue;
+				}
+				Coord3D nextLoc = *nextObj->getLocation();
+				prevLoc = *prevNextObj->getLocation();
 				if (abs(nextLoc.x-prevLoc.x)>DELTA) {
 					continue; // locations don't match.
 				}
@@ -2088,7 +2093,7 @@ Bool WorldHeightMapEdit::selectDuplicates(void)
 //=============================================================================
 /** Selects any similar objects. */
 //=============================================================================
-Bool WorldHeightMapEdit::selectSimilar(void)
+Bool WorldHeightMapEdit::selectSimilar()
 {
 //	const float DELTA =  0.05f;
 	MapObject *firstObj = MapObject::TheMapObjectListPtr;
@@ -2133,7 +2138,7 @@ Bool WorldHeightMapEdit::selectSimilar(void)
 //=============================================================================
 /** Selects any objects with invalid teams. */
 //=============================================================================
-Bool WorldHeightMapEdit::selectInvalidTeam(void)
+Bool WorldHeightMapEdit::selectInvalidTeam()
 {
 	Int i;
 	AsciiString name;
@@ -2223,7 +2228,6 @@ AsciiString WorldHeightMapEdit::getTexClassUiName(int ndx)
 
 static const Real HEIGHT_SCALE = MAP_HEIGHT_SCALE / MAP_XY_FACTOR;
 static const Real STRETCH_LIMIT = 1.5f;	 // If it is stretching less than this, don't adjust.
-static inline Int IABS(Int x) {	if (x>=0) return x; return -x;};
 
 static const Real TEX_PER_CELL = 32.0f/TEXTURE_WIDTH; // we use 32 texels per cell.
 
@@ -2568,7 +2572,7 @@ Bool WorldHeightMapEdit::doCliffAdjustment(Int xIndex, Int yIndex)
 	removeCliffMapping
 		Removes all cliff adjustments.
 */
-Bool WorldHeightMapEdit::removeCliffMapping(void)
+Bool WorldHeightMapEdit::removeCliffMapping()
 {
 
 	Int ndx;
@@ -3341,7 +3345,7 @@ Int WorldHeightMapEdit::addCliffInfo(TCliffInfo *pCliffInfo)
 
 }
 
-Int WorldHeightMapEdit::getNumBoundaries(void) const
+Int WorldHeightMapEdit::getNumBoundaries() const
 {
 	return m_boundaries.size();
 }
@@ -3376,7 +3380,7 @@ void WorldHeightMapEdit::changeBoundary(Int ndx, ICoord2D *border)
 	m_boundaries[ndx] = (*border);
 }
 
-void WorldHeightMapEdit::removeLastBoundary(void)
+void WorldHeightMapEdit::removeLastBoundary()
 {
 	if (m_boundaries.empty()) {
 		DEBUG_CRASH(("Invalid border remove request. jkmcd"));
@@ -3394,6 +3398,7 @@ void WorldHeightMapEdit::findBoundaryNear(Coord3D *pt, float okDistance, Int *ou
 
 	if (!pt) {
 		(*outNdx) = -1;
+		return;
 	}
 
 	int numBoundaries = m_boundaries.size();
@@ -3444,6 +3449,7 @@ void WorldHeightMapEdit::findBoundaryNear(Coord3D *pt, float okDistance, Int *ou
 	}
 
 	(*outNdx) = -1;
+	if (outHandle) {
+		(*outHandle) = -1;
+	}
 }
-
-

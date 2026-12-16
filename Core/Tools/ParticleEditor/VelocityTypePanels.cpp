@@ -43,7 +43,7 @@ VelocityPanelOrtho::VelocityPanelOrtho(UINT nIDTemplate, CWnd* pParentWnd) : ISw
 
 }
 
-void VelocityPanelOrtho::InitPanel( void )
+void VelocityPanelOrtho::InitPanel()
 {
 
 }
@@ -56,7 +56,8 @@ void VelocityPanelOrtho::performUpdate( IN Bool toUI )
 		return;
 	}
 
-	{ // update ortho parameters
+	{
+		// update ortho parameters
 		Real ortho;
 		CWnd *pWnd;
 
@@ -177,7 +178,7 @@ VelocityPanelSphere::VelocityPanelSphere(UINT nIDTemplate, CWnd* pParentWnd) : I
 
 }
 
-void VelocityPanelSphere::InitPanel( void )
+void VelocityPanelSphere::InitPanel()
 {
 
 }
@@ -190,7 +191,8 @@ void VelocityPanelSphere::performUpdate( IN Bool toUI )
 		return;
 	}
 
-	{ // update Sphere Velocity Parameters
+	{
+		// update Sphere Velocity Parameters
 		Real radial;
 		CWnd *pWnd;
 
@@ -248,7 +250,7 @@ VelocityPanelHemisphere::VelocityPanelHemisphere(UINT nIDTemplate, CWnd* pParent
 
 }
 
-void VelocityPanelHemisphere::InitPanel( void )
+void VelocityPanelHemisphere::InitPanel()
 {
 
 }
@@ -261,7 +263,8 @@ void VelocityPanelHemisphere::performUpdate( IN Bool toUI )
 		return;
 	}
 
-	{ // update Sphere Velocity Parameters
+	{
+		// update Sphere Velocity Parameters
 		Real radial;
 		CWnd *pWnd;
 
@@ -318,7 +321,7 @@ VelocityPanelCylinder::VelocityPanelCylinder(UINT nIDTemplate, CWnd* pParentWnd)
 
 }
 
-void VelocityPanelCylinder::InitPanel( void )
+void VelocityPanelCylinder::InitPanel()
 {
 
 }
@@ -331,7 +334,8 @@ void VelocityPanelCylinder::performUpdate( IN Bool toUI )
 		return;
 	}
 
-	{ // update cylinder parameters
+	{
+		// update cylinder parameters
 		Real cylinder;
 		CWnd *pWnd;
 
@@ -420,7 +424,7 @@ VelocityPanelOutward::VelocityPanelOutward(UINT nIDTemplate, CWnd* pParentWnd) :
 
 }
 
-void VelocityPanelOutward::InitPanel( void )
+void VelocityPanelOutward::InitPanel()
 {
 
 }
@@ -433,7 +437,8 @@ void VelocityPanelOutward::performUpdate( IN Bool toUI )
 		return;
 	}
 
-	{ // update outward parameters
+	{
+		// update outward parameters
 		Real outward;
 		CWnd *pWnd;
 

@@ -29,9 +29,8 @@
 
 #include "Registry.h"
 #include <string>
-
 #ifdef _WIN32
-#include "win.h"
+#include "WWLib/win.h"
 #endif
 
 #ifdef _WIN32

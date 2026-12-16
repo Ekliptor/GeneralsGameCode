@@ -19,7 +19,7 @@
 #pragma once
 
 #include "resource.h"
-#include "sphereobj.h"
+#include "WW3D2/sphereobj.h"
 
 // Forward declarations
 class ColorBarClass;
@@ -48,8 +48,8 @@ public:
 	// ClassWizard generated virtual function overrides
 	//{{AFX_VIRTUAL(OpacityVectorDialogClass)
 	protected:
-	virtual void DoDataExchange(CDataExchange* pDX);    // DDX/DDV support
-	virtual BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult);
+	virtual void DoDataExchange(CDataExchange* pDX) override;    // DDX/DDV support
+	virtual BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult) override;
 	//}}AFX_VIRTUAL
 
 // Implementation
@@ -57,9 +57,9 @@ protected:
 
 	// Generated message map functions
 	//{{AFX_MSG(OpacityVectorDialogClass)
-	virtual BOOL OnInitDialog();
-	virtual void OnOK();
-	virtual void OnCancel();
+	virtual BOOL OnInitDialog() override;
+	virtual void OnOK() override;
+	virtual void OnCancel() override;
 	afx_msg void OnHScroll(UINT nSBCode, UINT nPos, CScrollBar* pScrollBar);
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()
@@ -71,7 +71,7 @@ public:
 	////////////////////////////////////////////////////////////////
 	void								Set_Render_Obj (RenderObjClass *render_obj)			{ m_RenderObj = render_obj; }
 	void								Set_Vector (const AlphaVectorStruct &def_vector)	{ m_Value = def_vector; }
-	const AlphaVectorStruct &	Get_Vector (void) const										{ return m_Value; }
+	const AlphaVectorStruct &	Get_Vector () const										{ return m_Value; }
 	void								Set_Key_Index (int index)									{ m_KeyIndex = index; }
 
 private:
@@ -80,8 +80,8 @@ private:
 	//	Protected methods
 	////////////////////////////////////////////////////////////////
 	void						Update_Object (const AlphaVectorStruct &value);
-	void						Update_Object (void);
-	AlphaVectorStruct		Update_Value (void);
+	void						Update_Object ();
+	AlphaVectorStruct		Update_Value ();
 
 private:
 

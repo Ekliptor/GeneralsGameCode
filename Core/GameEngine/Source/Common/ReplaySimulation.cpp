@@ -20,6 +20,7 @@
 
 #include "Common/ReplaySimulation.h"
 
+#include "Common/CRCDebug.h"
 #include "Common/GameEngine.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/Recorder.h"
@@ -77,7 +78,7 @@ int ReplaySimulation::simulateReplaysInThisProcess(const std::vector<AsciiString
 	DWORD totalStartTimeMillis = GetTickCount();
 	for (size_t i = 0; i < filenames.size(); i++)
 	{
-		AsciiString filename = filenames[i];
+		const AsciiString &filename = filenames[i];
 		printf("Simulating Replay \"%s\"\n", filename.str());
 		fflush(stdout);
 		DWORD startTimeMillis = GetTickCount();
@@ -86,8 +87,6 @@ int ReplaySimulation::simulateReplaysInThisProcess(const std::vector<AsciiString
 			UnsignedInt totalTimeSec = TheRecorder->getPlaybackFrameCount() / LOGICFRAMES_PER_SECOND;
 			while (TheRecorder->isPlaybackInProgress())
 			{
-				TheGameClient->updateHeadless();
-
 				const int progressFrameInterval = 10*60*LOGICFRAMES_PER_SECOND;
 				if (TheGameLogic->getFrame() != 0 && TheGameLogic->getFrame() % progressFrameInterval == 0)
 				{
@@ -141,6 +140,24 @@ int ReplaySimulation::simulateReplaysInWorkerProcesses(const std::vector<AsciiSt
 	WideChar exePath[1024];
 	GetModuleFileNameW(nullptr, exePath, ARRAY_SIZE(exePath));
 
+	// Pass the -dataDir folders, so that the workers load the same archives.
+	UnicodeString dataDirArgs;
+	const std::vector<AsciiString>& dataDirs = TheGlobalData->m_dataDirs;
+	for (std::vector<AsciiString>::const_iterator it = dataDirs.begin(); it != dataDirs.end(); ++it)
+	{
+		UnicodeString dataDir;
+		dataDir.translate(*it);
+		dataDirArgs.concat(L" -dataDir \"");
+		dataDirArgs.concat(dataDir);
+		// The folder ends with a separator. Backslashes before the closing quote must be doubled, or they escape it.
+		for (int i = dataDir.getLength() - 1; i >= 0 && dataDir.getCharAt(i) == L'\\'; --i)
+		{
+			dataDirArgs.concat(L'\\');
+		}
+
+		dataDirArgs.concat(L'"');
+	}
+
 	std::vector<WorkerProcess> processes;
 	int filenamePositionStarted = 0;
 	int filenamePositionDone = 0;
@@ -176,11 +193,14 @@ int ReplaySimulation::simulateReplaysInWorkerProcesses(const std::vector<AsciiSt
 			UnicodeString filenameWide;
 			filenameWide.translate(filenames[filenamePositionStarted]);
 			UnicodeString command;
-			command.format(L"\"%s\"%s%s -replay \"%s\"",
+			// Pass -useCwd, so that the worker keeps the working directory that it inherits from this process.
+			command.format(L"\"%s\"%s%s%s -useCwd -replay \"%s\"",
 				exePath,
 				TheGlobalData->m_windowed ? L" -win" : L"",
 				TheGlobalData->m_headless ? L" -headless" : L"",
+				TheDebugIgnoreReplaySyncErrors ? L" -ignoreReplaySyncErrors" : L"",
 				filenameWide.str());
+			command.concat(dataDirArgs);
 
 			processes.push_back(WorkerProcess());
 			processes.back().startProcess(command);
@@ -218,7 +238,8 @@ std::vector<AsciiString> ReplaySimulation::resolveFilenameWildcards(const std::v
 	{
 		if (filename->find('*') || filename->find('?'))
 		{
-			AsciiString dir1 = TheRecorder->getReplayDir();
+			// An absolute path is searched as is, a relative path is searched in the replay directory.
+			AsciiString dir1 = isAbsolutePath(filename->str()) ? AsciiString::TheEmptyString : TheRecorder->getReplayDir();
 			AsciiString dir2 = *filename;
 			AsciiString wildcard = *filename;
 			{
@@ -226,7 +247,7 @@ std::vector<AsciiString> ReplaySimulation::resolveFilenameWildcards(const std::v
 				while (len)
 				{
 					char c = dir2.getCharAt(len-1);
-					if (c == '/' || c == '\\')
+					if (isPathSeparator(c))
 					{
 						wildcard.set(wildcard.str()+dir2.getLength());
 						break;

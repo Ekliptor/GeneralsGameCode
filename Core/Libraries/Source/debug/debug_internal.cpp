@@ -27,10 +27,9 @@
 // Implementation of internal code
 //////////////////////////////////////////////////////////////////////////////
 
-#include "debug.h"
+#include "rtsdebug/debug.h"
 
 #ifdef _WIN32
-
 #include <windows.h>
 
 void DebugInternalAssert(const char *file, int line, const char *expr)

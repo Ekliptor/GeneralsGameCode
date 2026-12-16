@@ -37,6 +37,8 @@
 #include "Common/WellKnownKeys.h"
 #include "wbview3d.h"
 
+#include <Utility/algorithm_adapter.h>
+
 BuildList *BuildList::m_staticThis = nullptr;
 Bool BuildList::m_updating = false;
 
@@ -53,7 +55,7 @@ BuildList::BuildList(CWnd* pParent /*=nullptr*/)
 }
 
 
-BuildList::~BuildList(void)
+BuildList::~BuildList()
 {
 }
 
@@ -113,7 +115,7 @@ BOOL BuildList::OnInitDialog()
 }
 
 /// Load the sides in the sides list.
-void BuildList::loadSides(void)
+void BuildList::loadSides()
 {
 	CComboBox *pCombo = (CComboBox*)GetDlgItem(IDC_SIDES_COMBO);
 	if (!pCombo) {
@@ -137,7 +139,7 @@ void BuildList::loadSides(void)
 }
 
 /// Updates the current side, loading it's build list.
-void BuildList::updateCurSide(void)
+void BuildList::updateCurSide()
 {
 	if (TheSidesList->getNumSides() < 1)
 		return;
@@ -412,8 +414,8 @@ void BuildList::OnSelchangeBuildList()
 	if (energyProduction)
 	{
 		energyUsed = (Real)energyConsumption/(Real)energyProduction;
-		energyUsed = min(1.0f, energyUsed);
-		energyUsed = max(0.0f, energyUsed);
+		energyUsed = std::min(energyUsed, 1.0f);
+		energyUsed = std::max(energyUsed, 0.0f);
 	}
 	else if (energyConsumption)
 	{
@@ -739,7 +741,7 @@ void BuildList::OnExport()
 	try {
 		char buffer[ _MAX_PATH ];
 		::GetModuleFileName( nullptr, buffer, sizeof( buffer ) );
-		if (char *pEnd = strrchr(buffer, '\\'))
+		if (char *pEnd = getLastPathSeparator(buffer))
 		{
 			*(pEnd + 1) = 0;
 		}

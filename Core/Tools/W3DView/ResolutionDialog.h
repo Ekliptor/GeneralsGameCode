@@ -43,7 +43,7 @@ public:
 	// ClassWizard generated virtual function overrides
 	//{{AFX_VIRTUAL(ResolutionDialogClass)
 	protected:
-	virtual void DoDataExchange(CDataExchange* pDX);    // DDX/DDV support
+	virtual void DoDataExchange(CDataExchange* pDX) override;    // DDX/DDV support
 	//}}AFX_VIRTUAL
 
 // Implementation
@@ -51,8 +51,8 @@ protected:
 
 	// Generated message map functions
 	//{{AFX_MSG(ResolutionDialogClass)
-	virtual BOOL OnInitDialog();
-	virtual void OnOK();
+	virtual BOOL OnInitDialog() override;
+	virtual void OnOK() override;
 	afx_msg void OnDblclkResolutionListCtrl(NMHDR* pNMHDR, LRESULT* pResult);
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()
@@ -62,9 +62,9 @@ protected:
 	///////////////////////////////////////////////////////////////////
 	//	Public methods
 	///////////////////////////////////////////////////////////////////
-	int		Get_Width (void);
-	int		Get_Height (void);
-	int		Get_BPP (void);
+	int		Get_Width ();
+	int		Get_Height ();
+	int		Get_BPP ();
 
 private:
 

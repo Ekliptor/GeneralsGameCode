@@ -8,17 +8,21 @@ else()
     add_executable(z_generals)
 endif()
 
-# Use a binary name that doesn't conflict with original game.
-if("${CMAKE_SYSTEM}" MATCHES "Windows")
-    set_target_properties(z_generals PROPERTIES OUTPUT_NAME "generalszh${RTS_BUILD_OUTPUT_SUFFIX}")
-else()
-    set_target_properties(z_generals PROPERTIES OUTPUT_NAME "generalszh${RTS_BUILD_OUTPUT_SUFFIX}")
+# RTS.RC is compiled only with MSVC, see below. Other compilers get the generated FileInfo.rc on its own.
+if(MSVC)
+    set(rts_rc_file RC_FILE RTS.RC)
 endif()
 
+# Use a binary name that doesn't conflict with original game.
+set_target_file_info(z_generals
+    OUTPUT_NAME generalszh
+    OUTPUT_SUFFIX
+    DESCRIPTION "Game App"
+    ${rts_rc_file}
+    VERSION_HEADERS
+)
+
 target_link_libraries(z_generals PRIVATE
-    core_debug
-    core_profile
-    z_gameengine
     z_gameenginedevice
     zi_always
 )
@@ -30,46 +34,18 @@ endif()
 if(RTS_PLATFORM_LOWER STREQUAL "win32")
     target_link_libraries(z_generals PRIVATE dinput8 dxguid)
 endif()
-if(RTS_AUDIO_LOWER STREQUAL "miles")
-    target_link_libraries(z_generals PRIVATE milesstub)
-endif()
-if(RTS_VIDEO_LOWER STREQUAL "bink")
-    target_link_libraries(z_generals PRIVATE binkstub)
-endif()
 if(WIN32)
     target_link_libraries(z_generals PRIVATE comctl32 imm32 vfw32 winmm)
 endif()
 if(RTS_RENDERER_LOWER STREQUAL "bgfx")
     target_link_libraries(z_generals PRIVATE corei_bgfx)
 endif()
-
-# TODO Originally referred to build host and user, replace with git info perhaps?
-file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/GeneratedVersion.h
-"#pragma once
-
-#define VERSION_LOCALBUILDNUM 0
-#define VERSION_BUILDUSER \"\"
-#define VERSION_BUILDLOC \"\"
-"
-)
-
-# Based on original binary values for these variables.
-file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/BuildVersion.h
-"#pragma once
-
-#define VERSION_MAJOR 1
-#define VERSION_MINOR 4
-#define VERSION_BUILDNUM 601
-"
-)
-
 if(MSVC)
     target_link_options(z_generals PRIVATE "/NODEFAULTLIB:libci.lib")
 endif()
 
 target_include_directories(z_generals PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_BINARY_DIR}
 )
 
 if(RTS_PLATFORM_LOWER STREQUAL "sdl")
@@ -84,7 +60,7 @@ else()
     )
 endif()
 
-# RC files optional for MinGW builds
+# RTS.RC is optional for MinGW builds
 # Icon: LoadIcon() handles missing resource gracefully (uses default system icon)
 # Manifest: DPI awareness metadata (nice to have but not essential)
 if(MSVC)

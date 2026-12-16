@@ -225,7 +225,6 @@ void SDLKeyboard::pushEvent(const SDL_Event &event)
 	slot.key = dik;
 	slot.state = (event.type == SDL_EVENT_KEY_DOWN) ? KEY_STATE_DOWN : KEY_STATE_UP;
 	slot.status = KeyboardIO::STATUS_UNUSED;
-	slot.keyDownTimeMsec = event.key.timestamp / 1000000u; // ns → ms
 
 	m_nextFreeIndex = (m_nextFreeIndex + 1) % EVENT_QUEUE_SIZE;
 }

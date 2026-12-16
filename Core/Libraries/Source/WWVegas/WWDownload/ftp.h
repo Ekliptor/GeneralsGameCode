@@ -29,7 +29,7 @@
 #include <Utility/hresult_compat.h>
 #include <Utility/stdio_adapter.h>
 
-#include "WWDownload/ftpdefs.h"
+#include "ftpdefs.h"
 
 // Temporary download file name
 #define FTP_TEMPFILENAME	"..\\__~DOWN_L~D"

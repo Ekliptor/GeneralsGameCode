@@ -2,6 +2,17 @@
 
 To contribute, fork this repository to create your own copy that you can clone locally and push back to. You can use your fork to create pull requests for your code to be merged into this repository.
 
+
+## Contribution guidelines
+
+Prefer opening fewer high quality Pull Requests over many low quality ones. Prioritize polishing existing Pull Requests instead of creating new ones. Do not open Pull Requests as draft unless there are specific requirements that justify it, because draft Pull Requests are generally not looked at and pollute the Pull Request section.
+
+
+## AI contribution policy
+
+Ensure that you have read and understood the [AI Contribution Policy](AI_POLICY.md).
+
+
 ## Code guidelines
 
 ### Scope of code changes

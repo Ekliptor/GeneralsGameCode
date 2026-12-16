@@ -42,6 +42,7 @@ FrameRateLimit::FrameRateLimit()
 
 Real FrameRateLimit::wait(UnsignedInt maxFps)
 {
+	PROFILER_SECTION;
 #ifdef _WIN32
 	LARGE_INTEGER tick;
 	QueryPerformanceCounter(&tick);
@@ -87,6 +88,13 @@ Real FrameRateLimit::wait(UnsignedInt maxFps)
 	m_start = tick;
 	return (Real)elapsedSeconds;
 #endif
+}
+
+void FrameRateLimit::reset()
+{
+	LARGE_INTEGER tick;
+	QueryPerformanceCounter(&tick);
+	m_start = tick.QuadPart;
 }
 
 

@@ -32,8 +32,6 @@
  *                                                                                             *
  *                    $Revision:: 5                                                           $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 
@@ -64,7 +62,6 @@ PresetExportOptionsDialogClass::PresetExportOptionsDialogClass (Interface *maxin
 	CurrentPane (-1)
 {
 	::memset (PaneWnds, 0, sizeof (PaneWnds));
-	return ;
 }
 
 
@@ -73,9 +70,8 @@ PresetExportOptionsDialogClass::PresetExportOptionsDialogClass (Interface *maxin
 //	~PresetExportOptionsDialogClass
 //
 ////////////////////////////////////////////////////////////////////////////////////////
-PresetExportOptionsDialogClass::~PresetExportOptionsDialogClass (void)
+PresetExportOptionsDialogClass::~PresetExportOptionsDialogClass ()
 {
-	return ;
 }
 
 
@@ -85,7 +81,7 @@ PresetExportOptionsDialogClass::~PresetExportOptionsDialogClass (void)
 //
 ////////////////////////////////////////////////////////////////////////////////////////
 int
-PresetExportOptionsDialogClass::Do_Modal (void)
+PresetExportOptionsDialogClass::Do_Modal ()
 {
 	int retval = ::DialogBoxParam (AppInstance, MAKEINTRESOURCE (IDD_W3D_PRESET_EXPORT_OPTIONS),
 													ParentWnd, Real_Message_Proc, (LPARAM)this);
@@ -309,12 +305,6 @@ PresetExportOptionsDialogClass::Pane_Message_Proc
 					Options->DisableExportAABTrees = (SendMessage (control_wnd, BM_GETCHECK, 0, 0L) != 1);
 					break;
 
-#if 0
-				case IDC_EXPORT_MESH_OPTIMIZE:
-					Options->EnableOptimizeMeshData = (SendMessage (control_wnd, BM_GETCHECK, 0, 0L) == 1);
-					break;
-#endif
-
 				case IDC_USE_SKELETON_CHECK:
 					Options->LoadHierarchy = (SendMessage (control_wnd, BM_GETCHECK, 0, 0L) == 1);
 					break;
@@ -501,8 +491,6 @@ PresetExportOptionsDialogClass::Show_Settings_Pane (int pane_id)
 		}
 		CurrentPane = pane_id;
 	}
-
-	return ;
 }
 
 
@@ -512,7 +500,7 @@ PresetExportOptionsDialogClass::Show_Settings_Pane (int pane_id)
 //
 ////////////////////////////////////////////////////////////////////////////////////////
 void
-PresetExportOptionsDialogClass::Create_Settings_Panes (void)
+PresetExportOptionsDialogClass::Create_Settings_Panes ()
 {
 	PaneWnds[PANE_HLOD] = ::CreateDialogParam (AppInstance, MAKEINTRESOURCE (IDD_EXPORT_PANE_HLOD),
 										Wnd, Settings_Pane_Message_Proc, (LPARAM)this);
@@ -564,8 +552,6 @@ PresetExportOptionsDialogClass::Create_Settings_Panes (void)
 								group_rect.top + (height / 2) - ((rect.bottom - rect.top) / 2),
 								0, 0, SWP_NOSIZE);
 	}
-
-	return ;
 }
 
 
@@ -575,7 +561,7 @@ PresetExportOptionsDialogClass::Create_Settings_Panes (void)
 //
 ////////////////////////////////////////////////////////////////////////////////////////
 void
-PresetExportOptionsDialogClass::Destroy_Settings_Panes (void)
+PresetExportOptionsDialogClass::Destroy_Settings_Panes ()
 {
 	//
 	//	Loop over all the panes and destroy them
@@ -584,8 +570,6 @@ PresetExportOptionsDialogClass::Destroy_Settings_Panes (void)
 		::DestroyWindow (PaneWnds[index]);
 		PaneWnds[index] = nullptr;
 	}
-
-	return ;
 }
 
 
@@ -595,7 +579,7 @@ PresetExportOptionsDialogClass::Destroy_Settings_Panes (void)
 //
 ////////////////////////////////////////////////////////////////////////////////////////
 void
-PresetExportOptionsDialogClass::Determine_Preset_Type (void)
+PresetExportOptionsDialogClass::Determine_Preset_Type ()
 {
 	//
 	//	Examine the current options and try to determine which
@@ -652,8 +636,6 @@ PresetExportOptionsDialogClass::Determine_Preset_Type (void)
 		Show_Settings_Pane (PANE_ANIM_HLOD);
 		SendDlgItemMessage (Wnd, IDC_ANIM_HLOD_RADIO, BM_SETCHECK, (WPARAM)TRUE, 0L);
 	}
-
-	return ;
 }
 
 
@@ -663,7 +645,7 @@ PresetExportOptionsDialogClass::Determine_Preset_Type (void)
 //
 ////////////////////////////////////////////////////////////////////////////////////////
 void
-PresetExportOptionsDialogClass::Initialize_Controls (void)
+PresetExportOptionsDialogClass::Initialize_Controls ()
 {
 	//
 	//	Check the review log file button if necessary
@@ -711,8 +693,6 @@ PresetExportOptionsDialogClass::Initialize_Controls (void)
 			::SetProp (::GetDlgItem (pane_wnd, IDC_RANGE_HIGH_SPIN), "ISpinnerControl", (HANDLE)high_spin);
 		}
 	}
-
-	return ;
 }
 
 
@@ -722,7 +702,7 @@ PresetExportOptionsDialogClass::Initialize_Controls (void)
 //
 ////////////////////////////////////////////////////////////////////////////////////////
 void
-PresetExportOptionsDialogClass::Update_Controls (void)
+PresetExportOptionsDialogClass::Update_Controls ()
 {
 	//
 	//	Loop over all the panes and update any of the controls therein
@@ -735,9 +715,6 @@ PresetExportOptionsDialogClass::Update_Controls (void)
 		//
 		CheckDlgButton (pane_wnd, IDC_EXPORT_MESH_SMOOTH_CHECK,	Options->SmoothBetweenMeshes);
 		CheckDlgButton (pane_wnd, IDC_EXPORT_MESH_AABTREES,		!Options->DisableExportAABTrees);
-#if ENABLE_MESH_OPTIMIZING
-		CheckDlgButton (pane_wnd, IDC_EXPORT_MESH_OPTIMIZE,		Options->EnableOptimizeMeshData);
-#endif
 		CheckDlgButton (pane_wnd, IDC_USE_SKELETON_CHECK,			Options->LoadHierarchy);
 		CheckDlgButton (pane_wnd, IDC_COMPRESS_ANIMATION_CHECK,	Options->CompressAnimation);
 		CheckDlgButton (pane_wnd, IDC_EXPORT_MESH_MAT_TO_TEXTURE,	Options->EnableMaterialColorToTextureConversion);
@@ -800,8 +777,6 @@ PresetExportOptionsDialogClass::Update_Controls (void)
 			high_spin->SetValue (Options->EndFrame, FALSE);
 		}
 	}
-
-	return ;
 }
 
 
@@ -811,7 +786,7 @@ PresetExportOptionsDialogClass::Update_Controls (void)
 //
 ////////////////////////////////////////////////////////////////////////////////////////
 void
-PresetExportOptionsDialogClass::Save_Settings (void)
+PresetExportOptionsDialogClass::Save_Settings ()
 {
 	//
 	//	Force settings that certain preset types need
@@ -908,7 +883,5 @@ PresetExportOptionsDialogClass::Save_Settings (void)
 	if (::memcmp (Options, &OrigOptions, sizeof (OrigOptions)) != 0) {
 		SetSaveRequiredFlag (true);
 	}
-
-	return ;
 }
 

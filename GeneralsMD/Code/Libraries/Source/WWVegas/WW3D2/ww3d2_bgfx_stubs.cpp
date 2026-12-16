@@ -24,6 +24,7 @@
 #include "surfaceclass.h"
 #include "dx8wrapper.h"
 #include "dx8renderer.h"
+#include "dx8rendererdebugger.h"
 #include "decalmsh.h"
 #include "mesh.h"
 #include "meshmdl.h"
@@ -31,8 +32,6 @@
 #include "part_ldr.h"
 #include "wwstring.h"
 #include "simplevec.h"
-#include "AudibleSound.h"
-#include "persistfactory.h"
 #include "WWLib/registry.h"
 #include "hashtemplate.h"
 #include "string_compat.h"
@@ -51,9 +50,9 @@
 #include "ringobj.h"
 #include "sphereobj.h"
 #include "w3d_file.h"
-#include "wwdebug.h"
-#include "wwmemlog.h"
-#include "wwprofile.h"
+#include "WWDebug/wwdebug.h"
+#include "WWDebug/wwmemlog.h"
+#include "WWDebug/wwprofile.h"
 #include "assetstatus.h"
 #include <float.h>
 #include <cstdio>
@@ -65,21 +64,6 @@
 // stubs silently dropped every render object the gameplay code added to a
 // scene; removed.
 // ============================================================================
-
-// ----------------------------------------------------------------------------
-// Stub persist factory shared by AudibleSoundDefinitionClass below
-// (WWAudio's real .cpp is Windows+Miles-only and never compiles on macOS).
-// ----------------------------------------------------------------------------
-namespace {
-class StubPersistFactoryClass : public PersistFactoryClass
-{
-public:
-    uint32 Chunk_ID() const override { return 0; }
-    PersistClass * Load(ChunkLoadClass & /*cload*/) const override { return nullptr; }
-    void Save(ChunkSaveClass & /*csave*/, PersistClass * /*obj*/) const override {}
-};
-StubPersistFactoryClass _StubFactory;
-}
 
 // ============================================================================
 // WW3DAssetManager
@@ -510,6 +494,7 @@ void WW3DAssetManager::Release_All_FontChars()
         FontCharsList.Delete(0);
     }
 }
+void WW3DAssetManager::Free_All_FontChars_Glyph_Caches() {}
 
 // ============================================================================
 // HLodClass constructors now come from the real hlod.cpp (gate lifted).
@@ -543,7 +528,7 @@ PrototypeClass * AggregateLoaderClass::Load_W3D(ChunkLoadClass & /*chunk_load*/)
 // TextureClass / TextureLoader / surfaceclass helpers
 // ============================================================================
 
-SurfaceClass * TextureClass::Get_Surface_Level(unsigned int /*level*/)
+SurfaceClass * TextureClass::Get_Surface_Level(unsigned int /*level*/) const
 {
     // Allocate a CPU-backed SurfaceClass sized to match the texture and bind
     // it to the bgfx handle so Unlock uploads the written pixels back. The
@@ -568,6 +553,9 @@ void TextureClass::Get_Level_Description(SurfaceClass::SurfaceDescription & desc
 }
 
 void TextureLoader::Validate_Texture_Size(unsigned & /*width*/, unsigned & /*height*/, unsigned & /*depth*/) {}
+void TextureLoader::Flush_Pending_Load_Tasks() {}
+TextureLoadTaskClass::~TextureLoadTaskClass() {}
+void DX8RendererDebugger::Add_Mesh(MeshClass * /*mesh*/) {}
 
 // Load_Texture: BGFX implementation. The real one in Core/.../texture.cpp
 // is gated to RTS_RENDERER_DX8, and the prior stub returned nullptr,
@@ -717,41 +705,6 @@ void DX8TextureCategoryClass::Add_Render_Task(DX8PolygonRendererClass * /*p_rend
 	std::fprintf(stderr, "[PhaseD13a:stub-rendertask] firstFire mesh=%s\n", name);
 }
 void DX8TextureCategoryClass::Remove_Polygon_Renderer(DX8PolygonRendererClass * /*p_renderer*/) {}
-
-// ============================================================================
-// AudibleSoundDefinitionClass
-// ----------------------------------------------------------------------------
-// WWAudio is Windows+Miles-only; its .cpp never compiles on macOS. soundrobj.cpp
-// in Core/WW3D2 still references this class, so we stub the virtuals enough
-// to emit the vtable.
-// ============================================================================
-
-AudibleSoundDefinitionClass::AudibleSoundDefinitionClass()
-    : m_Priority(0.5f)
-    , m_Volume(1.0f)
-    , m_Pan(0.0f)
-    , m_LoopCount(1)
-    , m_DropOffRadius(600.0f)
-    , m_MaxVolRadius(100.0f)
-    , m_Is3D(false)
-    , m_Type(0)
-    , m_StartOffset(0.0f)
-    , m_PitchFactor(1.0f)
-    , m_LogicalTypeMask(0)
-    , m_LogicalNotifyDelay(0.0f)
-    , m_LogicalDropOffRadius(0.0f)
-    , m_CreateLogical(false)
-    , m_AttenuationSphereColor(1.0f, 1.0f, 1.0f)
-{}
-
-uint32 AudibleSoundDefinitionClass::Get_Class_ID() const { return 0; }
-const PersistFactoryClass & AudibleSoundDefinitionClass::Get_Factory() const { return _StubFactory; }
-bool AudibleSoundDefinitionClass::Save(ChunkSaveClass & /*csave*/) { return false; }
-bool AudibleSoundDefinitionClass::Load(ChunkLoadClass & /*cload*/) { return false; }
-PersistClass * AudibleSoundDefinitionClass::Create() const { return nullptr; }
-AudibleSoundClass * AudibleSoundDefinitionClass::Create_Sound(int /*classid_hint*/) const { return nullptr; }
-void AudibleSoundDefinitionClass::Initialize_From_Sound(AudibleSoundClass * /*sound*/) {}
-LogicalSoundClass * AudibleSoundDefinitionClass::Create_Logical() { return nullptr; }
 
 // ============================================================================
 // RegistryClass — WWLib registry.cpp is Windows-only. A game-startup read of

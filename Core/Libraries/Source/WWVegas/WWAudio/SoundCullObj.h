@@ -30,17 +30,15 @@
  *                                                                                             *
  *                    $Revision:: 8                                                           $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #pragma once
 
-#include "always.h"
+#include "WWLib/always.h"
 #include "SoundSceneObj.h"
-#include "cullsys.h"
-#include "mempool.h"
-#include "multilist.h"
+#include "WWMath/cullsys.h"
+#include "WWLib/mempool.h"
+#include "WWLib/multilist.h"
 
 
 /////////////////////////////////////////////////////////////////////////////
@@ -125,8 +123,6 @@ SoundCullObjClass::Set_Transform (const Matrix3D &transform)
 		m_SoundObj->Set_Transform (m_Transform);
 		Set_Cull_Box (Get_Bounding_Box ());
 	}
-
-	return ;
 }
 
 
@@ -140,8 +136,6 @@ SoundCullObjClass::Set_Sound_Obj (SoundSceneObjClass *sound_obj)
 		m_Transform = m_SoundObj->Get_Transform ();
 		Set_Cull_Box (Get_Bounding_Box ());
 	}
-
-	return ;
 }
 
 

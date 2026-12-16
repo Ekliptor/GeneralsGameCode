@@ -27,7 +27,7 @@
 // Debug class implementation
 //////////////////////////////////////////////////////////////////////////////
 
-#include "debug.h"
+#include "rtsdebug/debug.h"
 #include "internal.h"
 #include "internal_except.h"
 #include "internal_io.h"
@@ -37,7 +37,9 @@
 #ifdef _WIN32
 
 #include <windows.h>
-#include <WWCommon.h>
+#include <Utility/stdio_adapter.h>
+#include <Utility/stringex.h>
+#include <new>      // needed for placement new prototype
 
 // a little dummy variable that makes the linker actually include
 // us...
@@ -310,7 +312,7 @@ bool Debug::SkipNext()
   // a valid frame pointer here!
   unsigned help;
 #if defined(_MSC_VER)
-  _asm
+  __asm
   {
     mov eax,[ebp+4]   // return address
     mov help,eax
@@ -438,7 +440,10 @@ bool Debug::AssertDone()
           break;
         case IDRETRY:
 #if defined(_MSC_VER)
-          _asm int 0x03
+          __asm
+          {
+            int 0x03
+          }
 #elif defined(__GNUC__)
           __builtin_trap();
 #else
@@ -712,7 +717,10 @@ bool Debug::CrashDone(bool die)
             break;
           case IDRETRY:
 #if defined(_MSC_VER)
-            _asm int 0x03
+            __asm
+            {
+              int 0x03
+            }
 #elif defined(__GNUC__)
             __builtin_trap();
 #else
@@ -1231,7 +1239,7 @@ Debug::FrameHashEntry* Debug::AddFrameEntry(unsigned addr, unsigned type,
   else
   {
     // no, just add file name (without path though)
-    e->fileOrGroup=fileOrGroup?strrchr(fileOrGroup,'\\'):nullptr;
+    e->fileOrGroup=fileOrGroup?strrpbrk(fileOrGroup,"/\\"):nullptr;
     e->fileOrGroup=e->fileOrGroup?e->fileOrGroup+1:fileOrGroup;
   }
 
@@ -1248,7 +1256,7 @@ void Debug::UpdateFrameStatus(FrameHashEntry &entry)
       entry.frameType==FrameTypeCheck)
     wsprintf(help,"%s(%i)",entry.fileOrGroup,entry.line);
   else
-    strlcpy(help, entry.fileOrGroup, ARRAY_SIZE(help));
+    strlcpy(help, entry.fileOrGroup, sizeof(help));
 
   // update frame status
   bool active=entry.frameType!=FrameTypeLog;
@@ -1268,7 +1276,7 @@ const char *Debug::AddLogGroup(const char *fileOrGroup, const char *descr)
   char help[200];
 
   // do we need to strip down fileOrGroup?
-  const char *p=strrchr(fileOrGroup,'\\');
+  const char *p=strrpbrk(fileOrGroup,"/\\");
   const char *q=strchr(p?p:fileOrGroup,'.');
   if (p||q)
   {
@@ -1501,7 +1509,7 @@ void Debug::WriteBuildInfo()
     (*this) << " internal " << m_intVersion;
   #if defined(RTS_DEBUG)
     operator<<(" debug");
-  #elif defined(RTS_PROFILE)
+  #elif defined(RTS_PROFILE_TRACY)
     operator<<(" profile");
   #else
     operator<<(" release");

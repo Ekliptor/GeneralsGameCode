@@ -21,44 +21,44 @@
 
 #include "StdAfx.h"
 #include "resource.h"
-#include "wwmath.h"
-#include "ww3d.h"
-#include "scene.h"
-#include "rendobj.h"
-#include "camera.h"
-#include "intersec.h"
+#include "WWMath/wwmath.h"
+#include "WW3D2/ww3d.h"
+#include "WW3D2/scene.h"
+#include "WW3D2/rendobj.h"
+#include "WW3D2/camera.h"
+#include "WW3D2/intersec.h"
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/Module/W3DModelDraw.h"
 #include "W3DDevice/GameClient/Module/W3DTreeDraw.h"
-#include "agg_def.h"
-#include "part_ldr.h"
-#include "hanim.h"
-#include "dx8wrapper.h"
-#include "dx8indexbuffer.h"
-#include "dx8vertexbuffer.h"
-#include "dx8renderer.h"
-#include "dx8fvf.h"
-#include "vertmaterial.h"
-#include "font3d.h"
-#include "render2d.h"
-#include "rddesc.h"
-#include "textdraw.h"
-#include "rect.h"
-#include "mesh.h"
-#include "meshmdl.h"
-#include "line3d.h"
-#include "dynamesh.h"
-#include "sphereobj.h"
-#include "ringobj.h"
-#include "surfaceclass.h"
-#include "vector2i.h"
-#include "bmp2d.h"
-#include "decalsys.h"
-#include "shattersystem.h"
-#include "light.h"
-#include "texproject.h"
+#include "WW3D2/agg_def.h"
+#include "WW3D2/part_ldr.h"
+#include "WW3D2/hanim.h"
+#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/dx8indexbuffer.h"
+#include "WW3D2/dx8vertexbuffer.h"
+#include "WW3D2/dx8renderer.h"
+#include "WW3D2/dx8fvf.h"
+#include "WW3D2/vertmaterial.h"
+#include "WW3D2/font3d.h"
+#include "WW3D2/render2d.h"
+#include "WW3D2/rddesc.h"
+#include "WW3D2/textdraw.h"
+#include "WWMath/rect.h"
+#include "WW3D2/mesh.h"
+#include "WW3D2/meshmdl.h"
+#include "WW3D2/line3d.h"
+#include "WW3D2/dynamesh.h"
+#include "WW3D2/sphereobj.h"
+#include "WW3D2/ringobj.h"
+#include "WW3D2/surfaceclass.h"
+#include "WWMath/vector2i.h"
+#include "WW3D2/bmp2d.h"
+#include "WW3D2/decalsys.h"
+#include "WW3D2/shattersystem.h"
+#include "WW3D2/light.h"
+#include "WW3D2/texproject.h"
 #include "MapSettings.h"
-#include "predlod.h"
+#include "WW3D2/predlod.h"
 #include "SelectMacrotexture.h"
 #include "WorldBuilderView.h"
 #include "WHeightMapEdit.h"
@@ -96,6 +96,8 @@
 
 #include <d3dx8.h>
 
+#include <Utility/algorithm_adapter.h>
+
 
 // ----------------------------------------------------------------------------
 // Misc. Forward Declarations
@@ -119,6 +121,13 @@ static Real theLightYOffset = 0.07f;
 static Int theFlashCount = 0;
 #endif
 
+static const Int MAX_DRAWABLE_MAP_AREA = 1024*1024; ///< Larger maps draw the partial terrain window
+
+static Bool canDrawEntireMap(const WorldHeightMap *htMap)
+{
+	return htMap != nullptr && htMap->getXExtent() * htMap->getYExtent() <= MAX_DRAWABLE_MAP_AREA;
+}
+
 // ----------------------------------------------------------------------------
 // Global Variables:
 // ----------------------------------------------------------------------------
@@ -129,7 +138,7 @@ static Int theFlashCount = 0;
 
 static void		WWDebug_Message_Callback(DebugType type, const char * message);
 static void		WWAssert_Callback(const char * message);
-static void		Debug_Refs(void);
+static void		Debug_Refs();
 
 // ----------------------------------------------------------------------------
 static void WWDebug_Message_Callback(DebugType type, const char * message)
@@ -161,12 +170,12 @@ protected:
 
 protected:
 	virtual View *prependViewToList( View *list ) override {return nullptr;};		///< Prepend this view to the given list, return the new list
-	virtual View *getNextView( void ) override { return nullptr; }				///< Return next view in the set
+	virtual View *getNextView() override { return nullptr; }				///< Return next view in the set
 public:
 
-	virtual void init( void ) override {};
+	virtual void init() override {};
 
-	virtual UnsignedInt getID( void ) override { return 1; }
+	virtual UnsignedInt getID() override { return 1; }
 
 	virtual Drawable *pickDrawable( const ICoord2D *screen, Bool forceAttack, PickType pickType ) override {return nullptr;};			///< pick drawable given the screen pixel coords
 
@@ -175,23 +184,23 @@ public:
 																				Bool (*callback)( Drawable *draw, void *userData ),
 																				void *userData ) override {return 0;};
   virtual WorldToScreenReturn worldToScreenTriReturn( const Coord3D *w, ICoord2D *s ) override { return WTS_INVALID; };	///< Transform world coordinate "w" into screen coordinate "s"
-	virtual void screenToTerrain( const ICoord2D *screen, Coord3D *world ) override {};  ///< transform screen coord to a point on the 3D terrain
-	virtual void screenToWorldAtZ( const ICoord2D *s, Coord3D *w, Real z ) override {};  ///< transform screen point to world point at the specified world Z value
-	virtual void getScreenCornerWorldPointsAtZ( Coord3D *topLeft, Coord3D *topRight,
+	virtual Bool screenToTerrain( const ICoord2D *screen, Coord3D *world ) override { return false; }
+	virtual PlaneClass::IntersectionResType screenToWorldAtZ( const ICoord2D *s, Coord3D *w, Real z ) override { return PlaneClass::NO_INTERSECTION; }
+	virtual PlaneClass::IntersectionResType getScreenCornerWorldPointsAtZ( Coord3D *topLeft, Coord3D *topRight,
 																							Coord3D *bottomRight, Coord3D *bottomLeft,
-																							Real z ) override {};
+																							Real z, ViewportClass viewPort = ViewportClass() ) override { return PlaneClass::NO_INTERSECTION; }
 
-	virtual void drawView( void ) override {};															///< Render the world visible in this view.
-	virtual void updateView( void ) override {};															///< Render the world visible in this view.
+	virtual void drawView() override {};															///< Render the world visible in this view.
+	virtual void updateView() override {};															///< Render the world visible in this view.
 	virtual void stepView() override {}; ///< Update view for every fixed time step
 
 	virtual void setZoomLimited( Bool limit ) override {}			///< limit the zoom height
-	virtual Bool isZoomLimited( void ) const override { return TRUE; }							///< get status of zoom limit
+	virtual Bool isZoomLimited() const override { return TRUE; }							///< get status of zoom limit
 
 	virtual void setWidth( Int width ) override { m_width = width; }
-	virtual Int getWidth( void ) override { return m_width; }
+	virtual Int getWidth() override { return m_width; }
 	virtual void setHeight( Int height ) override { m_height = height; }
-	virtual Int getHeight( void ) override { return m_height; }
+	virtual Int getHeight() override { return m_height; }
 	virtual void setOrigin( Int x, Int y) override { m_originX=x; m_originY=y;}				///< Sets location of top-left view corner on display
 	virtual void getOrigin( Int *x, Int *y) override { *x=m_originX; *y=m_originY;}			///< Return location of top-left view corner on display
 
@@ -201,13 +210,13 @@ public:
 	virtual void stopDoingScriptedCamera() override {}
 
 	virtual void lookAt( const Coord3D *o ) override {};											///< Center the view on the given coordinate
-	virtual void initHeightForMap( void ) override {};												///<  Init the camera height for the map at the current position.
+	virtual void initHeightForMap() override {};												///<  Init the camera height for the map at the current position.
 	virtual void scrollBy( Coord2D *delta ){};														///< Shift the view by the given delta
 	virtual void moveCameraTo(const Coord3D *o, Int frames, Int shutter,
 														Bool orient, Real easeIn, Real easeOut) override {lookAt(o);};
 	virtual void moveCameraAlongWaypointPath(Waypoint *way, Int frames, Int shutter,
 														Bool orient, Real easeIn, Real easeOut) override {};
-	virtual Bool isCameraMovementFinished(void) override {return true;};
+	virtual Bool isCameraMovementFinished() override {return true;};
 	virtual void resetCamera(const Coord3D *location, Int frames, Real easeIn, Real easeOut) override {}; ///< Move camera to location, and reset to default angle & zoom.
 	virtual void rotateCamera(Real rotations, Int frames, Real easeIn, Real easeOut) override {}; ///< Rotate camera about current viewpoint.
 	virtual void rotateCameraTowardObject(ObjectID id, Int milliseconds, Int holdMilliseconds, Real easeIn, Real easeOut) override {};	///< Rotate camera to face an object, and hold on it
@@ -215,34 +224,34 @@ public:
 	virtual void cameraModRollingAverage(Int framesToAverage) override {}; ///< Number of frames to average movement for current camera movement.
 	virtual void cameraModFinalTimeMultiplier(Int finalMultiplier) override {}; ///< Final time multiplier for current camera movement.
 	virtual void cameraModFinalPitch(Real finalPitch, Real easeIn, Real easeOut) override {};		 ///< Final pitch for current camera movement.
-	virtual void cameraModFreezeTime(void) override {}					///< Freezes time during the next camera movement.
-	virtual void cameraModFreezeAngle(void) override {}					///< Freezes time during the next camera movement.
+	virtual void cameraModFreezeTime() override {}					///< Freezes time during the next camera movement.
+	virtual void cameraModFreezeAngle() override {}					///< Freezes time during the next camera movement.
 	virtual void cameraModLookToward(Coord3D *pLoc) override {}			///< Sets a look at point during camera movement.
 	virtual void cameraModFinalLookToward(Coord3D *pLoc) override {}			///< Sets a look at point during camera movement.
 	virtual void cameraModFinalMoveTo(Coord3D *pLoc) override { };			///< Sets a final move to.
-	virtual Bool isTimeFrozen(void) override { return false;}					///< Freezes time during the next camera movement.
-	virtual Int	 getTimeMultiplier(void) override {return 1;};				///< Get the time multiplier.
+	virtual Bool isTimeFrozen() override { return false;}					///< Freezes time during the next camera movement.
+	virtual Int	 getTimeMultiplier() override {return 1;};				///< Get the time multiplier.
 	virtual void setTimeMultiplier(Int multiple) override {}; ///< Set the time multiplier.
 	virtual void setDefaultView(Real pitch, Real angle, Real maxHeight) override {};
 	virtual void zoomCamera( Real finalZoom, Int milliseconds, Real easeIn, Real easeOut ) override {};
 	virtual void pitchCamera( Real finalPitch, Int milliseconds, Real easeIn, Real easeOut ) override {};
 
 	virtual void setAngle( Real angle ) override {};																///< Rotate the view around the up axis to the given angle
-	virtual Real getAngle( void ) override { return 0; }
+	virtual Real getAngle() override { return 0; }
 	virtual void setPitch( Real angle ) override {};																	///< Rotate the view around the horizontal axis to the given angle
-	virtual Real getPitch( void ) override { return 0; }							///< Return current camera pitch
-	virtual void setAngleToDefault( void ) override {}											///< Set the view angle back to default
-	virtual void setPitchToDefault( void ) override {}											///< Set the view pitch back to default
+	virtual Real getPitch() override { return 0; }							///< Return current camera pitch
+	virtual void setAngleToDefault() override {}											///< Set the view angle back to default
+	virtual void setPitchToDefault() override {}											///< Set the view pitch back to default
 	virtual void getPosition(Coord3D *pos) {}											///< Return camera position
 
 	virtual Real getHeightAboveGround() override { return 1; }
 	virtual void setHeightAboveGround(Real z) override { }
 	virtual Real getZoom() override { return 1; }
 	virtual void setZoom(Real z) override { }
-	virtual void zoomIn( void ) {  }																			///< Zoom in, closer to the ground, limit to min
-	virtual void zoomOut( void ) {  }																		///< Zoom out, farther away from the ground, limit to max
-	virtual void setZoomToDefault( void ) override { }														///< Set zoom to default value
-	virtual Real getMaxZoom( void ) { return 0.0f; }
+	virtual void zoomIn() {  }																			///< Zoom in, closer to the ground, limit to min
+	virtual void zoomOut() {  }																		///< Zoom out, farther away from the ground, limit to max
+	virtual void setZoomToDefault() override { }														///< Set zoom to default value
+	virtual Real getMaxZoom() { return 0.0f; }
 	virtual void setOkToAdjustHeight( Bool val ) override { }						///< Set this to adjust camera height
 
 	virtual Real getTerrainHeightAtPivot() override { return 0.0f; }
@@ -253,33 +262,31 @@ public:
 
 	virtual ObjectID getCameraLock() const override { return INVALID_ID; }
 	virtual void setCameraLock(ObjectID id) override {  }
-	virtual void snapToCameraLock( void ) override {  }
+	virtual void snapToCameraLock() override {  }
 	virtual void setSnapMode( CameraLockType lockType, Real lockDist ) override {  }
 
 	virtual Drawable *getCameraLockDrawable() const override { return nullptr; }
 	virtual void setCameraLockDrawable(Drawable *drawable) override { }
 
 	virtual void setMouseLock( Bool mouseLocked ) override {}					///< lock/unlock the mouse input to the tactical view
-	virtual Bool isMouseLocked( void ) override { return FALSE; }			///< is the mouse input locked to the tactical view?
+	virtual Bool isMouseLocked() override { return FALSE; }			///< is the mouse input locked to the tactical view?
 
 	virtual void setFieldOfView( Real angle ) override {};							///< Set the horizontal field of view angle
-	virtual Real getFieldOfView( void ) override {return 0;};										///< Get the horizontal field of view angle
+	virtual Real getFieldOfView() override {return 0;};										///< Get the horizontal field of view angle
 
 	virtual Bool setViewFilterMode(enum FilterModes) override {return FALSE;}	///<stub
 	virtual void setViewFilterPos(const Coord3D *pos) override {};	///<stub
 	virtual void setFadeParameters(Int fadeFrames, Int direction) override {};	///<stub
 	virtual void set3DWireFrameMode(Bool enable) override { }; ///<stub
 	virtual Bool setViewFilter(		enum FilterTypes m_viewFilterMode) override { return FALSE;}	///<stub
-	virtual enum FilterModes	 getViewFilterMode(void) override {return (enum FilterModes)0;}			///< Turns on viewport special effect (black & white mode)
-	virtual enum FilterTypes	 getViewFilterType(void) override {return (enum FilterTypes)0;}			///< Turns on viewport special effect (black & white mode)
+	virtual enum FilterModes	 getViewFilterMode() override {return (enum FilterModes)0;}			///< Turns on viewport special effect (black & white mode)
+	virtual enum FilterTypes	 getViewFilterType() override {return (enum FilterTypes)0;}			///< Turns on viewport special effect (black & white mode)
 
 	virtual void shake( const Coord3D *epicenter, CameraShakeType shakeType ) override {};
 
-	virtual Real getFXPitch( void ) const override { return 1.0f; }
-	virtual void forceCameraAreaConstraintRecalc(void) override { }
+	virtual Real getFXPitch() const override { return 1.0f; }
+	virtual void forceCameraAreaConstraintRecalc() override { }
 	virtual void rotateCameraTowardPosition(const Coord3D *pLoc, Int milliseconds, Real easeIn, Real easeOut, Bool reverseRotation) override {};	///< Rotate camera to face an object, and hold on it
-
-	virtual const Coord3D& get3DCameraPosition() const override { static Coord3D dummy; return dummy; }							///< Returns the actual camera position
 
 	virtual void setGuardBandBias( const Coord2D *gb ) override {};
 
@@ -296,8 +303,8 @@ PlaceholderView bogusTacticalView;
 class SkeletonSceneClass : public RTS3DScene
 {
 public:
-	SkeletonSceneClass(void) : m_testPass(nullptr) { }
-	virtual ~SkeletonSceneClass(void) override { REF_PTR_RELEASE(m_testPass); }
+	SkeletonSceneClass() : m_testPass(nullptr) { }
+	virtual ~SkeletonSceneClass() override { REF_PTR_RELEASE(m_testPass); }
 
 	void					Set_Material_Pass(MaterialPassClass * pass)	{ REF_PTR_SET(m_testPass, pass); }
 	virtual void Remove_Render_Object(RenderObjClass * obj) override;
@@ -454,7 +461,7 @@ WbView3d::~WbView3d()
 	shutdownWW3D();
 }
 // ----------------------------------------------------------------------------
-void WbView3d::shutdownWW3D(void)
+void WbView3d::shutdownWW3D()
 {
 	delete m_intersector;
 	m_intersector = nullptr;
@@ -510,7 +517,7 @@ void WbView3d::shutdownWW3D(void)
 //=============================================================================
 /** Releases all w3d assets, to prepare for Reset device call. */
 //=============================================================================
-void WbView3d::ReleaseResources(void)
+void WbView3d::ReleaseResources()
 {
 	if (TheTerrainRenderObject) {
 		TheTerrainRenderObject->ReleaseResources();
@@ -529,7 +536,7 @@ void WbView3d::ReleaseResources(void)
 //=============================================================================
 /** Reallocates all W3D assets after a reset.. */
 //=============================================================================
-void WbView3d::ReAcquireResources(void)
+void WbView3d::ReAcquireResources()
 {
 	if (TheTerrainRenderObject) {
 		TheTerrainRenderObject->ReAcquireResources();
@@ -572,7 +579,7 @@ void WbView3d::ReAcquireResources(void)
 }
 
 // ----------------------------------------------------------------------------
-void WbView3d::killTheTimer(void)
+void WbView3d::killTheTimer()
 {
 	if (m_timer != 0) {
 		KillTimer(m_timer);
@@ -615,10 +622,10 @@ static Real getHeightAroundPos(WBHeightMap *heightMap, Real x, Real y)
 
 	// find best approximation of max terrain height we can see
 	Real terrainHeightMax = terrainHeight;
-	terrainHeightMax = max(terrainHeightMax, heightMap->getHeightMapHeight(x+TERRAIN_SAMPLE_SIZE, y-TERRAIN_SAMPLE_SIZE, nullptr));
-	terrainHeightMax = max(terrainHeightMax, heightMap->getHeightMapHeight(x-TERRAIN_SAMPLE_SIZE, y-TERRAIN_SAMPLE_SIZE, nullptr));
-	terrainHeightMax = max(terrainHeightMax, heightMap->getHeightMapHeight(x+TERRAIN_SAMPLE_SIZE, y+TERRAIN_SAMPLE_SIZE, nullptr));
-	terrainHeightMax = max(terrainHeightMax, heightMap->getHeightMapHeight(x-TERRAIN_SAMPLE_SIZE, y+TERRAIN_SAMPLE_SIZE, nullptr));
+	terrainHeightMax = std::max(heightMap->getHeightMapHeight(x+TERRAIN_SAMPLE_SIZE, y-TERRAIN_SAMPLE_SIZE, nullptr), terrainHeightMax);
+	terrainHeightMax = std::max(heightMap->getHeightMapHeight(x-TERRAIN_SAMPLE_SIZE, y-TERRAIN_SAMPLE_SIZE, nullptr), terrainHeightMax);
+	terrainHeightMax = std::max(heightMap->getHeightMapHeight(x+TERRAIN_SAMPLE_SIZE, y+TERRAIN_SAMPLE_SIZE, nullptr), terrainHeightMax);
+	terrainHeightMax = std::max(heightMap->getHeightMapHeight(x-TERRAIN_SAMPLE_SIZE, y+TERRAIN_SAMPLE_SIZE, nullptr), terrainHeightMax);
 
 	return terrainHeightMax;
 }
@@ -723,7 +730,8 @@ void WbView3d::setupCamera()
 
 	// build new camera transform
 	camtransform.Make_Identity();
-	if (factor < 0) { //WST 11/11/02. Fix camera flipping over when near the ground too early
+	if (factor < 0) {
+		//WST 11/11/02. Fix camera flipping over when near the ground too early
 		targetPos = sourcePos + (sourcePos-targetPos);
 	}
 	camtransform.Look_At( sourcePos, targetPos, 0 );
@@ -885,7 +893,8 @@ void WbView3d::setLighting(const GlobalData::TerrainLighting *tl, Int whichLight
 		Matrix3D mtx;
 		mtx.Set(Vector3(1,0,0), Vector3(0,1,0), Vector3(ol->lightPos.x, ol->lightPos.y, ol->lightPos.z), Vector3(0,0,0));
 		m_globalLight[whichLight]->Set_Transform(mtx);
-		if( m_scene && whichLight == 0) {	//only let the first light contribute to ambient
+		if( m_scene && whichLight == 0) {
+			//only let the first light contribute to ambient
 			m_scene->Set_Ambient_Light( Vector3(ol->ambient.red, ol->ambient.green, ol->ambient.blue) );
 			m_baseBuildScene->Set_Ambient_Light( Vector3(ol->ambient.red, ol->ambient.green, ol->ambient.blue) );
 		}
@@ -987,7 +996,7 @@ void WbView3d::updateLights()
 }
 
 // ----------------------------------------------------------------------------
-void WbView3d::updateScorches(void)
+void WbView3d::updateScorches()
 {
 	TheTerrainRenderObject->clearAllScorches();
 	MapObject *pMapObj;
@@ -1000,13 +1009,13 @@ void WbView3d::updateScorches(void)
 			Scorches type = (Scorches) pMapObj->getProperties()->getInt(TheKey_scorchType);
 
 			Vector3 loc(pos->x, pos->y, pos->z);
-			TheTerrainRenderObject->addScorch(loc, radius, type);
+			TheTerrainRenderObject->addStaticScorch(loc, radius, type);
 		}
 	}
 }
 
 // ----------------------------------------------------------------------------
-void WbView3d::updateTrees(void)
+void WbView3d::updateTrees()
 {
 	TheTerrainRenderObject->removeAllTrees();
 	TheTerrainRenderObject->removeAllProps();
@@ -1030,7 +1039,7 @@ void WbView3d::updateTrees(void)
 					Coord3D pos = *pMapObj->getLocation();
 					if (m_heightMapRenderObj) {
 						pos.z += m_heightMapRenderObj->getHeightMapHeight(pos.x, pos.y, nullptr);
-						TheTerrainRenderObject->addTree((DrawableID)(Int)pMapObj, pos, scale, pMapObj->getAngle(),
+						TheTerrainRenderObject->addTree(pMapObj->getTreeID(), pos, scale, pMapObj->getAngle(),
 							0.0f /*no random scaling*/, md);
 					}
 				}
@@ -1403,7 +1412,7 @@ void WbView3d::invalObjectInView(MapObject *pMapObjIn)
 
 		const ThingTemplate *tTemplate = pMapObj->getThingTemplate();
 		if (tTemplate && tTemplate->isKindOf(KINDOF_OPTIMIZED_TREE)) {
-			if (!m_heightMapRenderObj->updateTreePosition((DrawableID)(Int)pMapObj, loc, pMapObj->getAngle())) {
+			if (!m_heightMapRenderObj->updateTreePosition(pMapObj->getTreeID(), loc, pMapObj->getAngle())) {
 				// Couldn't find it, so update them all. [5/27/2003]
 				updateAllTrees = true;
 			}
@@ -1483,7 +1492,8 @@ void WbView3d::invalObjectInView(MapObject *pMapObjIn)
 					shadowInfo.allowUpdates=FALSE;	//shadow image will never update
 					shadowInfo.allowWorldAlign=TRUE;	//shadow image will wrap around world objects
 					if (tTemplate && tTemplate->getShadowType() != SHADOW_NONE && !(pMapObj->getFlags() & FLAG_DONT_RENDER))
-					{	//add correct type of shadow
+					{
+						//add correct type of shadow
 						strlcpy(shadowInfo.m_ShadowName, tTemplate->getShadowTextureName().str(), ARRAY_SIZE(shadowInfo.m_ShadowName));
 						DEBUG_ASSERTCRASH(shadowInfo.m_ShadowName[0] != '\0', ("this should be validated in ThingTemplate now"));
 						shadowInfo.m_type=(ShadowType)tTemplate->getShadowType();
@@ -1589,14 +1599,14 @@ void WbView3d::updateHeightMapInView(WorldHeightMap *htMap, Bool partial, const 
 		if (partial) {
 			m_heightMapRenderObj->doPartialUpdate(partialRange, htMap, &lightListIt);
 		} else {
-			if (m_showEntireMap) {
+			if (m_showEntireMap && canDrawEntireMap(htMap)) {
 				htMap->setDrawOrg(0, 0);
 				htMap->setDrawWidth(htMap->getXExtent());
 				htMap->setDrawHeight(htMap->getYExtent());
 				m_heightMapRenderObj->initHeightData(htMap->getXExtent(), htMap->getYExtent(), htMap, &lightListIt);
 			} else {
-				htMap->setDrawWidth(m_partialMapSize);
-				htMap->setDrawHeight(m_partialMapSize);
+				htMap->setDrawWidth(std::min(m_partialMapSize, htMap->getXExtent()));
+				htMap->setDrawHeight(std::min(m_partialMapSize, htMap->getYExtent()));
 				m_heightMapRenderObj->initHeightData(htMap->getDrawWidth(), htMap->getDrawHeight(), htMap, &lightListIt);
 			}
 			m_heightMapRenderObj->updateViewImpassableAreas();
@@ -1716,7 +1726,7 @@ Bool WbView3d::viewToDocCoords(CPoint curPt, Coord3D *newPt, Bool constrain)
 	float logY = (Real)curPt.y / (Real)client.Height();
 	Vector3 intersection(0,0,0);
 	// determine the ray corresponding to the camera and distance to projection plane
-	Matrix3D camera_matrix = m_camera->Get_Transform();
+	const Matrix3D& camera_matrix = m_camera->Get_Transform();
 
 	Vector3 camera_location  = m_camera->Get_Position();
 
@@ -1844,7 +1854,7 @@ Bool WbView3d::viewToDocCoordZ(CPoint curPt, Coord3D *newPt, Real theZ)
 	float logY = (Real)curPt.y / (Real)client.Height();
 	Vector3 intersection(0,0,0);
 	// determine the ray corresponding to the camera and distance to projection plane
-	Matrix3D camera_matrix = m_camera->Get_Transform();
+	const Matrix3D& camera_matrix = m_camera->Get_Transform();
 
 	Vector3 camera_location  = m_camera->Get_Position();
 
@@ -1887,7 +1897,7 @@ Bool WbView3d::viewToDocCoordZ(CPoint curPt, Coord3D *newPt, Real theZ)
 }
 
 // ----------------------------------------------------------------------------
-void WbView3d::updateHysteresis(void)
+void WbView3d::updateHysteresis()
 {
 	CRect client;
 	GetClientRect(&client);
@@ -1899,7 +1909,7 @@ void WbView3d::updateHysteresis(void)
 	float logY = (Real)curPt.y / (Real)client.Height();
 	Vector3 intersection(0,0,0);
 	// determine the ray corresponding to the camera and distance to projection plane
-	Matrix3D camera_matrix = m_camera->Get_Transform();
+	const Matrix3D& camera_matrix = m_camera->Get_Transform();
 
 	Vector3 camera_location  = m_camera->Get_Position();
 
@@ -2025,7 +2035,7 @@ Bool WbView3d::docToViewCoords(Coord3D curPt, CPoint* newPt)
 }
 
 // ----------------------------------------------------------------------------
-void WbView3d::redraw(void)
+void WbView3d::redraw()
 {
 	if (m_updateCount > 0) {
 		return;
@@ -2052,7 +2062,7 @@ void WbView3d::redraw(void)
 		++m_updateCount;
 		Int curTicks = GetTickCount();
 		RefRenderObjListIterator lightListIt(&m_lightList);
-		m_heightMapRenderObj->updateCenter(m_camera, &lightListIt);
+		m_heightMapRenderObj->updateCenter(m_camera, &m_cameraTarget, &lightListIt);
 		m_heightMapRenderObj->On_Frame_Update();
 		--m_updateCount;
 
@@ -2421,7 +2431,7 @@ void WbView3d::drawCircle( HDC hdc, const Coord3D & centerPoint, Real radius, CO
 }
 
 
-void WbView3d::drawLabels(void)
+void WbView3d::drawLabels()
 {
 	CDC * pDC = GetDC();
 	drawLabels(pDC->m_hDC);
@@ -2448,7 +2458,8 @@ void WbView3d::drawLabels(HDC hdc)
 			}
 
 			if (m_doLightFeedback && pMapObj->isSelected())
-			{	//find out position of selected object in order to use it for light feedback tracking.
+			{
+				//find out position of selected object in order to use it for light feedback tracking.
 				selectedPos=*pMapObj->getLocation();
 				selectedPos.z = m_heightMapRenderObj->getHeightMapHeight(selectedPos.x, selectedPos.y, nullptr);
 				RenderObjClass *selRobj=pMapObj->getRenderObj();
@@ -2574,7 +2585,8 @@ void WbView3d::drawLabels(HDC hdc)
 	}
 
 	if (hdc && m_doLightFeedback)
-	{	//Draw Lines to indicate the direction of each light source
+	{
+		//Draw Lines to indicate the direction of each light source
 //		Int LightColors[MAX_GLOBAL_LIGHTS]={RGB(255,0,0),RGB(0,255,0),RGB(0,0,255)};
 
 		for (Int lIndex=0; lIndex<MAX_GLOBAL_LIGHTS; lIndex++)
@@ -2640,7 +2652,8 @@ void WbView3d::drawLabels(HDC hdc)
 	}
 	else
 	{	if (!m_doLightFeedback)
-		{	//not in light feedback mode.  Make sure the temporary feedback models are gone
+		{
+			//not in light feedback mode.  Make sure the temporary feedback models are gone
 
 			for (Int lIndex=0; lIndex<MAX_GLOBAL_LIGHTS; lIndex++)
 			{
@@ -2784,14 +2797,14 @@ void WbView3d::setCameraPitch(Real absolutePitch)
 }
 
 // ----------------------------------------------------------------------------
-Real WbView3d::getCameraPitch(void)
+Real WbView3d::getCameraPitch()
 {
 	return m_FXPitch;
 }
 
 
 //WST 10.17.2002 ----------------------------------------------------------------------------
-Real WbView3d::getCurrentZoom(void)
+Real WbView3d::getCurrentZoom()
 {
 	float zOffset = - m_mouseWheelOffset / 1200; //WST 11/21/02 new triple speed camera zoom.
 	Real zoom = 1.0f;
@@ -2884,7 +2897,9 @@ void WbView3d::OnViewShowentire3dmap()
 
 void WbView3d::OnUpdateViewShowentire3dmap(CCmdUI* pCmdUI)
 {
-	pCmdUI->SetCheck(m_showEntireMap?1:0);
+	const Bool canDraw = canDrawEntireMap(WbDoc() ? WbDoc()->GetHeightMap() : nullptr);
+	pCmdUI->Enable(canDraw);
+	pCmdUI->SetCheck(m_showEntireMap && canDraw ? 1 : 0);
 }
 
 void WbView3d::OnViewShowtopdownview()
@@ -2963,7 +2978,8 @@ void WbView3d::OnViewShowSoftWater()
 {
 	TheWritableGlobalData->m_showSoftWaterEdge = !TheGlobalData->m_showSoftWaterEdge;
 	if (TheGlobalData->m_showSoftWaterEdge)
-	{	//we just turned it on, so recompute shoreline tiles since they may not exist.
+	{
+		//we just turned it on, so recompute shoreline tiles since they may not exist.
 		TheTerrainRenderObject->updateShorelineTiles(0,0,WbDoc()->GetHeightMap()->getXExtent()-1,WbDoc()->GetHeightMap()->getYExtent()-1,
 			WbDoc()->GetHeightMap());
 	}

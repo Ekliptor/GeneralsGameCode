@@ -105,7 +105,7 @@ void BgfxScreenshotCallback::screenShot(const char* filePath,
 	targ.Header.Height = static_cast<short>(height);
 	targ.Header.PixelDepth = 24;
 	targ.Header.ImageType = TGA_TRUECOLOR;
-	targ.SetImage(image);
+	targ.SetImage(image, static_cast<long>(static_cast<size_t>(pixelCount) * 3));
 
 	// TGA origin convention: TGAF_IMAGE + `Header.ImageType=TGA_TRUECOLOR`
 	// writes pixels with bottom-left origin. bgfx's `_yflip=true` means the
@@ -123,7 +123,7 @@ void BgfxScreenshotCallback::screenShot(const char* filePath,
 	// Targa keeps the pointer we handed it; avoid freeing it before Save
 	// returns. After Save we can drop the buffer — clear the pointer so the
 	// destructor doesn't double-free.
-	targ.SetImage(nullptr);
+	targ.SetImage(nullptr, 0);
 	std::free(image);
 }
 

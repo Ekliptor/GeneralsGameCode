@@ -195,7 +195,7 @@ public:
 		m_totalBytes += numBytes;
 		return(numBytes);
 	};
-	virtual void flush(void) {
+	virtual void flush() {
 		while (!m_cachedChunks.empty())//!m_cachedChunks.empty())
 		{
 			CachedChunk c = m_cachedChunks.front();
@@ -229,7 +229,7 @@ public:
 		m_totalBytes += numBytes;
 		return(numBytes);
 	};
-	virtual void flush(void) {
+	virtual void flush() {
 		if (!m_totalBytes)
 			return;
 		UnsignedByte *srcBuffer = NEW UnsignedByte[m_totalBytes];
@@ -332,7 +332,8 @@ void CWorldBuilderDoc::Serialize(CArchive& ar)
 			pStrm->absoluteSeek(0);
 			try {
 				DataChunkInput file( pStrm );
-				if (file.isValidFileType()) {	// Backwards compatible files aren't valid data chunk files.
+				if (file.isValidFileType()) {
+					// Backwards compatible files aren't valid data chunk files.
 					// Read the waypoints.
 					file.registerParser( "WaypointsList", AsciiString::TheEmptyString, ParseWaypointDataChunk );
 					if (!file.parse(this)) {
@@ -483,7 +484,7 @@ AsciiString ConvertFaction(AsciiString name)
 	return AsciiString::TheEmptyString;
 }
 
-void CWorldBuilderDoc::validate(void)
+void CWorldBuilderDoc::validate()
 {
 	DEBUG_LOG(("Validating"));
 
@@ -849,7 +850,7 @@ Bool CWorldBuilderDoc::ParseWaypointData(DataChunkInput &file, DataChunkInfo *in
 	return true;
 }
 
-void CWorldBuilderDoc::autoSave(void)
+void CWorldBuilderDoc::autoSave()
 {
 	// srj sez: put autosave into our user data folder, not the ap dir
 	AsciiString autosave1 = TheGlobalData->getPath_UserData();
@@ -1006,7 +1007,7 @@ void CWorldBuilderDoc::OnEditUndo()
 	}
 }
 
-void CWorldBuilderDoc::OnTogglePitchAndRotation( void )
+void CWorldBuilderDoc::OnTogglePitchAndRotation()
 {
 	WbView3d * p3View = Get3DView();
 	if (p3View)
@@ -1049,7 +1050,8 @@ void CWorldBuilderDoc::OnTsCanonical()
 
 		WorldHeightMapEdit *htMapEditCopy = GetHeightMap()->duplicate();
 		if (htMapEditCopy == nullptr) return;
-		if (htMapEditCopy->optimizeTiles()) {  // does all the work.
+		if (htMapEditCopy->optimizeTiles()) {
+			// does all the work.
 			IRegion2D partialRange = {0,0,0,0};
 			updateHeightMap(htMapEditCopy, false, partialRange);
 			WBDocUndoable *pUndo = new WBDocUndoable(this, htMapEditCopy);
@@ -1087,7 +1089,8 @@ void CWorldBuilderDoc::OnFileResize()
 	if (htMapEditCopy == nullptr) return;
 	Coord3D objOffset;
 	if (htMapEditCopy->resize(hi.xExtent, hi.yExtent, hi.initialHeight, hi.borderWidth,
-		hi.anchorTop, hi.anchorBottom, hi.anchorLeft, hi.anchorRight, &objOffset)) {  // does all the work.
+		hi.anchorTop, hi.anchorBottom, hi.anchorLeft, hi.anchorRight, &objOffset)) {
+			// does all the work.
 		WBDocUndoable *pUndo = new WBDocUndoable(this, htMapEditCopy, &objOffset);
 		this->AddAndDoUndoable(pUndo);
 		REF_PTR_RELEASE(pUndo); // belongs to this now.
@@ -1115,7 +1118,8 @@ void CWorldBuilderDoc::OnTsRemap()
 	if (m_heightMap) {
 		WorldHeightMapEdit *htMapEditCopy = GetHeightMap()->duplicate();
 		if (htMapEditCopy == nullptr) return;
-		if (htMapEditCopy->remapTextures()) {  // does all the work.
+		if (htMapEditCopy->remapTextures()) {
+			// does all the work.
 			IRegion2D partialRange = {0,0,0,0};
 			updateHeightMap(htMapEditCopy, false, partialRange);
 			WBDocUndoable *pUndo = new WBDocUndoable(this, htMapEditCopy);
@@ -1244,6 +1248,11 @@ BOOL CWorldBuilderDoc::OnNewDocument()
 	hi.xExtent = AfxGetApp()->GetProfileInt("GameOptions", "Default Map X-size", 100);
 	hi.yExtent = AfxGetApp()->GetProfileInt("GameOptions", "Default Map Y-size", 100);
 	hi.borderWidth = AfxGetApp()->GetProfileInt("GameOptions", "Default Map Border", 30);
+	if (!WorldHeightMapEdit::isValidPlayableMapSize(hi.xExtent, hi.yExtent, hi.borderWidth)) {
+		hi.xExtent = 100;
+		hi.yExtent = 100;
+		hi.borderWidth = 30;
+	}
 	hi.forResize = false;
 	if (!firstTime) {
 		CString label;
@@ -1405,7 +1414,7 @@ BOOL CWorldBuilderDoc::OnOpenDocument(LPCTSTR lpszPathName)
 	// clear out map-specific text
 	TheGameText->reset();
 	AsciiString s = lpszPathName;
-	const char* lastSep = s.reverseFind('\\');
+	const char* lastSep = getLastPathSeparator(s.str());
 	if (lastSep != nullptr)
 	{
 		s.truncateTo(lastSep - s.str() + 1);
@@ -1416,7 +1425,7 @@ BOOL CWorldBuilderDoc::OnOpenDocument(LPCTSTR lpszPathName)
 
 	WbApp()->setCurrentDirectory(AsciiString(buf));
 	::GetModuleFileName(nullptr, buf, sizeof(buf));
-	if (char *pEnd = strrchr(buf, '\\')) {
+	if (char *pEnd = getLastPathSeparator(buf)) {
 		*pEnd = 0;
 	}
 	::SetCurrentDirectory(buf);
@@ -1641,7 +1650,7 @@ void CWorldBuilderDoc::OnUpdateWindow2dwindow(CCmdUI* pCmdUI)
 /** Renumbers the waypoints and the links that reference them, removing any
 unused ids. */
 //=============================================================================
-void CWorldBuilderDoc::compressWaypointIds(void)
+void CWorldBuilderDoc::compressWaypointIds()
 {
 	updateWaypointTable();
 	m_curWaypointID = 0;
@@ -1695,7 +1704,7 @@ void CWorldBuilderDoc::compressWaypointIds(void)
 table.  The waypoint table is used to locate waypoints by id, without searching
 the objects list. (See getWaypointByID()) */
 //=============================================================================
-void CWorldBuilderDoc::updateWaypointTable(void)
+void CWorldBuilderDoc::updateWaypointTable()
 {
 	if (m_waypointTableNeedsUpdate) {
 		m_waypointTableNeedsUpdate=false;
@@ -2105,6 +2114,7 @@ static void writeRawDict( FILE *theLogFile, const char* nm, const Dict* d )
 		Dict::DataType t = d->getNthType(i);
 
 		const char* typenames[] = { "Bool", "int", "float", "ascii", "unicode" };
+		static_assert(ARRAY_SIZE(typenames) == Dict::DICT_TYPE_COUNT, "Incorrect array size");
 		fprintf(theLogFile, "Entry %d is %s: %s = ",i,typenames[t], kname.str());
 
 		switch(t)
@@ -2146,10 +2156,11 @@ static void fprintUnit(FILE *theLogFile, Dict *teamDict, NameKeyType keyMinUnit,
 
 }
 
-void CWorldBuilderDoc::OnDumpDocToText(void)
+void CWorldBuilderDoc::OnDumpDocToText()
 {
 	MapObject *pMapObj = nullptr;
 	const char* vetStrings[] = {"Green", "Regular", "Veteran", "Elite"};
+	static_assert(ARRAY_SIZE(vetStrings) == LEVEL_COUNT, "Incorrect array size");
 	const char* aggroStrings[] = {"Passive", "Normal", "Guard", "Hunt", "Aggressive", "Sleep"};
 	AsciiString noOwner = "No Owner";
 	static FILE *theLogFile = nullptr;
@@ -2157,7 +2168,7 @@ void CWorldBuilderDoc::OnDumpDocToText(void)
 	try {
 		char curbuf[_MAX_PATH];
 		GetModuleFileName(nullptr, curbuf, sizeof(curbuf));
-		if (char *pEnd = strrchr(curbuf, '\\'))
+		if (char *pEnd = getLastPathSeparator(curbuf))
 		{
 			*(pEnd + 1) = 0;
 		}
@@ -2615,7 +2626,8 @@ void CWorldBuilderDoc::OnRemoveclifftexmapping()
 
 			WorldHeightMapEdit *htMapEditCopy = GetHeightMap()->duplicate();
 			if (htMapEditCopy == nullptr) return;
-			if (htMapEditCopy->removeCliffMapping()) {  // does all the work.
+			if (htMapEditCopy->removeCliffMapping()) {
+				// does all the work.
 				IRegion2D partialRange = {0,0,0,0};
 				updateHeightMap(htMapEditCopy, false, partialRange);
 				WBDocUndoable *pUndo = new WBDocUndoable(this, htMapEditCopy);
@@ -2627,7 +2639,7 @@ void CWorldBuilderDoc::OnRemoveclifftexmapping()
 	}
 }
 
-Int CWorldBuilderDoc::getNumBoundaries(void) const
+Int CWorldBuilderDoc::getNumBoundaries() const
 {
 	return m_heightMap->getNumBoundaries();
 }
@@ -2647,7 +2659,7 @@ void CWorldBuilderDoc::changeBoundary(Int ndx, ICoord2D *border)
 	m_heightMap->changeBoundary(ndx, border);
 }
 
-void CWorldBuilderDoc::removeLastBoundary(void)
+void CWorldBuilderDoc::removeLastBoundary()
 {
 	m_heightMap->removeLastBoundary();
 }

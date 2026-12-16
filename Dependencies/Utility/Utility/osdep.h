@@ -49,9 +49,12 @@ typedef void* HANDLE;
 typedef void* HMODULE;
 typedef char* LPSTR;
 typedef const char* LPCSTR;
-// Note: DWORD/WORD/BYTE are typedef'd in Core/Libraries/Source/WWVegas/WWLib/bittype.h
-// (unsigned long / unsigned short / unsigned char). We don't redefine here to avoid
-// typedef-redefinition conflicts.
+// Match Core/Libraries/Source/WWVegas/WWLib/bittype.h identically so C++ allows
+// redeclaration when both headers are included in the same translation unit.
+typedef unsigned long DWORD;
+typedef unsigned short WORD;
+typedef unsigned char BYTE;
+typedef int BOOL;
 typedef unsigned long* LPDWORD;
 typedef unsigned long* PDWORD;
 typedef unsigned int UINT;

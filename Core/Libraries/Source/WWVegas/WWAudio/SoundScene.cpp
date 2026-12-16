@@ -30,8 +30,6 @@
  *                                                                                             *
  *                    $Revision:: 32                                                          $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 
@@ -39,11 +37,9 @@
 #include "SoundCullObj.h"
 #include "LogicalSound.h"
 #include "LogicalListener.h"
-#include "chunkio.h"
-#include "persistfactory.h"
-#include "wwprofile.h"
+#include "WWDebug/wwprofile.h"
 #include "Threads.h"
-#include "wwmemlog.h"
+#include "WWDebug/wwmemlog.h"
 
 
 DEFINE_AUTO_POOL(SoundSceneClass::AudibleInfoClass, 64);
@@ -53,23 +49,6 @@ DEFINE_AUTO_POOL(SoundSceneClass::AudibleInfoClass, 64);
 //	Generic constants
 //////////////////////////////////////////////////////////////////////////////////
 const int MAX_LOGICAL_LISTENER_UPDATES_PER_FRAME		= 4;
-
-
-//////////////////////////////////////////////////////////////////////////////////
-//	Save/Load constants
-//////////////////////////////////////////////////////////////////////////////////
-enum
-{
-	CHUNKID_VARIABLES			= 0x00000100,
-	CHUNKID_STATIC_SOUNDS,
-	CHUNKID_DYNAMIC_SOUNDS
-};
-
-enum
-{
-	VARID_MIN_DIM				= 0x01,
-	VARID_MAX_DIM,
-};
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -90,7 +69,6 @@ SoundSceneClass::SoundSceneClass ()
 	m_LogicalCullingSystem.Re_Partition (m_MinExtents, m_MaxExtents, 100.00F);
 	m_ListenerCullingSystem.Re_Partition (m_MinExtents, m_MaxExtents, 40.00F);
 	m_StaticCullingSystem.Re_Partition ();
-	return ;
 }
 
 
@@ -103,7 +81,6 @@ SoundSceneClass::~SoundSceneClass ()
 {
 	REF_PTR_RELEASE (m_Listener);
 	REF_PTR_RELEASE (m_2ndListener);
-	return ;
 }
 
 
@@ -126,7 +103,6 @@ SoundSceneClass::Re_Partition
 
 	m_MinExtents = min_dimension;
 	m_MaxExtents = max_dimension;
-	return ;
 }
 
 
@@ -225,8 +201,6 @@ SoundSceneClass::Collect_Logical_Sounds (unsigned int milliseconds, int listener
 			single_shot_it.Prev ();
 		}
 	}
-
-	return ;
 }
 
 
@@ -322,8 +296,6 @@ SoundSceneClass::Collect_Audible_Sounds
 			sound_obj->Set_Runtime_Priority (priority);
 		}
 	}
-
-	return ;
 }
 
 
@@ -507,8 +479,6 @@ SoundSceneClass::On_Frame_Update (unsigned int milliseconds)
 			m_LastSoundsAudible.Add (sound_obj);
 		}
 	}
-
-	return ;
 }
 
 
@@ -576,8 +546,6 @@ SoundSceneClass::Add_Sound
 			sound_obj->Play ();
 		}
 	}
-
-	return ;
 }
 
 
@@ -638,8 +606,6 @@ SoundSceneClass::Remove_Sound
 		//
 		WWAudioThreadsClass::Add_Delayed_Release_Object (cull_obj);
 	}
-
-	return ;
 }
 
 
@@ -719,8 +685,6 @@ SoundSceneClass::Add_Static_Sound
 			//sound_obj->Add_Ref ();
 		}
 	}
-
-	return ;
 }
 
 
@@ -778,8 +742,6 @@ SoundSceneClass::Remove_Static_Sound
 		//
 		WWAudioThreadsClass::Add_Delayed_Release_Object (cull_obj);
 	}
-
-	return ;
 }
 
 
@@ -840,8 +802,6 @@ SoundSceneClass::Add_Logical_Sound
 			Update_Sound (cullable_sound);
 		}
 	}
-
-	return ;
 }
 
 
@@ -928,8 +888,6 @@ SoundSceneClass::Remove_Logical_Sound
 			REF_PTR_RELEASE (sound_obj);
 		}
 	}
-
-	return ;
 }
 
 
@@ -955,8 +913,6 @@ SoundSceneClass::Add_Logical_Listener (LogicalListenerClass *listener_obj)
 			listener_obj->Add_Ref ();
 		}
 	}
-
-	return ;
 }
 
 
@@ -981,8 +937,6 @@ SoundSceneClass::Remove_Logical_Listener (LogicalListenerClass *listener_obj)
 			listener_obj->Release_Ref ();
 		}
 	}
-
-	return ;
 }
 
 
@@ -997,8 +951,6 @@ SoundSceneClass::Update_Sound (SoundCullObjClass *sound_obj)
 	if (sound_obj != nullptr) {
 		sound_obj->Set_Cull_Box(sound_obj->Get_Bounding_Box());
 	}
-
-	return ;
 }
 
 
@@ -1012,7 +964,6 @@ SoundSceneClass::Initialize ()
 {
 	m_Listener->Free_Miles_Handle ();
 	m_Listener->Allocate_Miles_Handle ();
-	return ;
 }
 
 
@@ -1068,164 +1019,6 @@ SoundSceneClass::Is_Logical_Sound_In_Scene
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 //
-//	Save_Static
-//
-////////////////////////////////////////////////////////////////////////////////////////////////
-bool
-SoundSceneClass::Save_Static (ChunkSaveClass &csave)
-{
-	csave.Begin_Chunk (CHUNKID_VARIABLES);
-		WRITE_MICRO_CHUNK (csave, VARID_MIN_DIM, m_MinExtents);
-		WRITE_MICRO_CHUNK (csave, VARID_MAX_DIM, m_MaxExtents);
-	csave.End_Chunk ();
-
-	//
-	//	Save the list of static sounds that are currently in the scene
-	//
-	csave.Begin_Chunk (CHUNKID_STATIC_SOUNDS);
-		Save_Static_Sounds (csave);
-	csave.End_Chunk ();
-
-	return true;
-}
-
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-//
-//	Save_Static_Sounds
-//
-////////////////////////////////////////////////////////////////////////////////////////////////
-void
-SoundSceneClass::Save_Static_Sounds (ChunkSaveClass &csave)
-{
-	Re_Partition (m_MinExtents, m_MaxExtents);
-
-	//
-	//	Loop over all the static sounds that are in the scene
-	// and save each to its own chunk.
-	//
-	MultiListIterator<SoundCullObjClass> static_iterator (&m_StaticSounds);
-	for (static_iterator.First (); !static_iterator.Is_Done (); static_iterator.Next ()) {
-		SoundCullObjClass *cull_obj = static_iterator.Peek_Obj ();
-
-		//
-		//	Get the sound from its cull object
-		//
-		AudibleSoundClass *sound_obj	= (AudibleSoundClass *)cull_obj->Peek_Sound_Obj ();
-		if (sound_obj != nullptr) {
-
-			//
-			//	Have the sound's factory save it
-			//
-			csave.Begin_Chunk (sound_obj->Get_Factory ().Chunk_ID ());
-			sound_obj->Get_Factory ().Save (csave, sound_obj);
-			csave.End_Chunk ();
-		}
-	}
-
-	return ;
-}
-
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-//
-//	Load_Static_Sounds
-//
-////////////////////////////////////////////////////////////////////////////////////////////////
-void
-SoundSceneClass::Load_Static_Sounds (ChunkLoadClass &cload)
-{
-	while (cload.Open_Chunk ()) {
-
-		//
-		//	Load this sound from the chunk (if possible)
-		//
-		PersistFactoryClass *factory = SaveLoadSystemClass::Find_Persist_Factory (cload.Cur_Chunk_ID ());
-		if (factory != nullptr) {
-			AudibleSoundClass *sound_obj = (AudibleSoundClass *)factory->Load (cload);
-			if (sound_obj != nullptr) {
-				sound_obj->Add_To_Scene (true);
-				REF_PTR_RELEASE (sound_obj);
-			}
-		}
-
-		cload.Close_Chunk ();
-	}
-
-	return ;
-}
-
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-//
-//	Load_Static
-//
-////////////////////////////////////////////////////////////////////////////////////////////////
-bool
-SoundSceneClass::Load_Static (ChunkLoadClass &cload)
-{
-	m_IsBatchMode = true;
-
-	while (cload.Open_Chunk ()) {
-		switch (cload.Cur_Chunk_ID ()) {
-
-			case CHUNKID_STATIC_SOUNDS:
-				Load_Static_Sounds (cload);
-				break;
-
-			case CHUNKID_VARIABLES:
-			{
-				//
-				//	Read all the variables from their micro-chunks
-				//
-				while (cload.Open_Micro_Chunk ()) {
-					switch (cload.Cur_Micro_Chunk_ID ()) {
-						READ_MICRO_CHUNK (cload, VARID_MIN_DIM, m_MinExtents);
-						READ_MICRO_CHUNK (cload, VARID_MAX_DIM, m_MaxExtents);
-					}
-
-					cload.Close_Micro_Chunk ();
-				}
-			}
-			break;
-		}
-
-		cload.Close_Chunk ();
-	}
-
-	Re_Partition (m_MinExtents, m_MaxExtents);
-	On_Frame_Update (0);
-	m_IsBatchMode = false;
-	return true;
-}
-
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-//
-//	Save_Dynamic
-//
-////////////////////////////////////////////////////////////////////////////////////////////////
-bool
-SoundSceneClass::Save_Dynamic (ChunkSaveClass &csave)
-{
-	return true;
-}
-
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-//
-//	Load_Dynamic
-//
-////////////////////////////////////////////////////////////////////////////////////////////////
-bool
-SoundSceneClass::Load_Dynamic (ChunkLoadClass &cload)
-{
-	return true;
-}
-
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-//
 //	Flush_Scene
 //
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1275,8 +1068,6 @@ SoundSceneClass::Flush_Scene ()
 			Remove_Sound (sound_obj);
 		}
 	}
-
-	return ;
 }
 
 
@@ -1297,5 +1088,4 @@ SoundSceneClass::Set_2nd_Listener (Listener3DClass *listener)
 	}
 
 	REF_PTR_SET (m_2ndListener, listener);
-	return ;
 }

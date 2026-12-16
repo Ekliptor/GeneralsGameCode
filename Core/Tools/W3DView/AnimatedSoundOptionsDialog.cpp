@@ -23,13 +23,8 @@
 #include "W3DView.h"
 #include "Globals.h"
 #include "AnimatedSoundOptionsDialog.h"
-#include "ffactory.h"
-#include "animatedsoundmgr.h"
-#include "wwsaveload.h"
-#include "definitionmgr.h"
-#include "WWFILE.h"
-#include "chunkio.h"
-#include "wwdebug.h"
+#include "WWLib/ffactory.h"
+#include "WW3D2/animatedsoundmgr.h"
 #include "RestrictedFileDialog.h"
 #include "Utils.h"
 
@@ -64,7 +59,6 @@ void AnimatedSoundOptionsDialogClass::DoDataExchange(CDataExchange* pDX)
 
 BEGIN_MESSAGE_MAP(AnimatedSoundOptionsDialogClass, CDialog)
 	//{{AFX_MSG_MAP(AnimatedSoundOptionsDialogClass)
-	ON_BN_CLICKED(IDC_SOUND_DEFINITION_LIBRARY_BROWSE_BUTTON, OnSoundDefinitionLibraryBrowseButton)
 	ON_BN_CLICKED(IDC_SOUND_INI_BROWSE_BUTTON, OnSoundIniBrowseButton)
 	ON_BN_CLICKED(IDC_SOUND_PATH_BROWSE_BUTTON, OnSoundPathBrowseButton)
 	//}}AFX_MSG_MAP
@@ -73,37 +67,11 @@ END_MESSAGE_MAP()
 
 /////////////////////////////////////////////////////////////////////////////
 //
-//	OnSoundDefinitionLibraryBrowseButton
-//
-/////////////////////////////////////////////////////////////////////////////
-void
-AnimatedSoundOptionsDialogClass::OnSoundDefinitionLibraryBrowseButton (void)
-{
-	CFileDialog dialog (	TRUE,
-								".ddb",
-								"20480.ddb",
-								OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT | OFN_EXPLORER,
-								"Definition Database Files(*.ddb)|*.ddb||",
-								this);
-
-	//
-	//	Prompt the user
-	//
-	if (dialog.DoModal () == IDOK) {
-		SetDlgItemText (IDC_SOUND_DEFINITION_LIBRARY_EDIT, dialog.GetPathName ());
-	}
-
-	return ;
-}
-
-
-/////////////////////////////////////////////////////////////////////////////
-//
 //	OnSoundIniBrowseButton
 //
 /////////////////////////////////////////////////////////////////////////////
 void
-AnimatedSoundOptionsDialogClass::OnSoundIniBrowseButton (void)
+AnimatedSoundOptionsDialogClass::OnSoundIniBrowseButton ()
 {
 	CFileDialog dialog (	TRUE,
 								".ini",
@@ -118,8 +86,6 @@ AnimatedSoundOptionsDialogClass::OnSoundIniBrowseButton (void)
 	if (dialog.DoModal () == IDOK) {
 		SetDlgItemText (IDC_SOUND_INI_EDIT, dialog.GetPathName ());
 	}
-
-	return ;
 }
 
 
@@ -129,29 +95,25 @@ AnimatedSoundOptionsDialogClass::OnSoundIniBrowseButton (void)
 //
 /////////////////////////////////////////////////////////////////////////////
 void
-AnimatedSoundOptionsDialogClass::OnOK (void)
+AnimatedSoundOptionsDialogClass::OnOK ()
 {
 	CDialog::OnOK ();
 
 	//
 	//	Get the user's response
 	//
-	CString sound_def_lib_path;
 	CString sound_ini_path;
 	CString sound_data_path;
-	GetDlgItemText (IDC_SOUND_DEFINITION_LIBRARY_EDIT, sound_def_lib_path);
 	GetDlgItemText (IDC_SOUND_INI_EDIT, sound_ini_path);
 	GetDlgItemText (IDC_SOUND_FILE_PATH_EDIT, sound_data_path);
 
 	//
 	//	Store this information in the registry
 	//
-	theApp.WriteProfileString ("Config", "SoundDefLibPath", sound_def_lib_path);
 	theApp.WriteProfileString ("Config", "AnimSoundINIPath", sound_ini_path);
 	theApp.WriteProfileString ("Config", "AnimSoundDataPath", sound_data_path);
 
 	Load_Animated_Sound_Settings ();
-	return ;
 }
 
 
@@ -161,18 +123,16 @@ AnimatedSoundOptionsDialogClass::OnOK (void)
 //
 /////////////////////////////////////////////////////////////////////////////
 BOOL
-AnimatedSoundOptionsDialogClass::OnInitDialog (void)
+AnimatedSoundOptionsDialogClass::OnInitDialog ()
 {
 	CDialog::OnInitDialog ();
 
-	StringClass sound_def_lib_path	= static_cast<const TCHAR*>(theApp.GetProfileString ("Config", "SoundDefLibPath"));
 	StringClass sound_ini_path			= static_cast<const TCHAR*>(theApp.GetProfileString ("Config", "AnimSoundINIPath"));
 	StringClass sound_data_path		= static_cast<const TCHAR*>(theApp.GetProfileString ("Config", "AnimSoundDataPath"));
 
 	//
 	//	Fill in the default values
 	//
-	SetDlgItemText (IDC_SOUND_DEFINITION_LIBRARY_EDIT, sound_def_lib_path);
 	SetDlgItemText (IDC_SOUND_INI_EDIT, sound_ini_path);
 	SetDlgItemText (IDC_SOUND_FILE_PATH_EDIT, sound_data_path);
 
@@ -186,33 +146,13 @@ AnimatedSoundOptionsDialogClass::OnInitDialog (void)
 //
 /////////////////////////////////////////////////////////////////////////////
 void
-AnimatedSoundOptionsDialogClass::Load_Animated_Sound_Settings (void)
+AnimatedSoundOptionsDialogClass::Load_Animated_Sound_Settings ()
 {
-	//
-	//	Start fresh
-	//
-	DefinitionMgrClass::Free_Definitions ();
-
 	//
 	//	Get the data from the registry
 	//
-	StringClass sound_def_lib_path	= static_cast<const TCHAR*>(theApp.GetProfileString ("Config", "SoundDefLibPath"));
 	StringClass sound_ini_path			= static_cast<const TCHAR*>(theApp.GetProfileString ("Config", "AnimSoundINIPath"));
 	StringClass sound_data_path		= static_cast<const TCHAR*>(theApp.GetProfileString ("Config", "AnimSoundDataPath"));
-
-	//
-	//	Try to load the definitions into the definition mgr
-	//
-	FileClass *file = _TheFileFactory->Get_File (sound_def_lib_path);
-	if (file != nullptr) {
-		file->Open (FileClass::READ);
-		ChunkLoadClass cload (file);
-		SaveLoadSystemClass::Load (cload);
-		file->Close ();
-		_TheFileFactory->Return_File (file);
-	} else {
-		WWDEBUG_SAY (("Failed to load file %s", sound_def_lib_path.str ()));
-	}
 
 	//
 	//	Load the sound settings from the ini file
@@ -224,7 +164,6 @@ AnimatedSoundOptionsDialogClass::Load_Animated_Sound_Settings (void)
 	//	Add a sub-directory to the file factory for audio use
 	//
 	_TheSimpleFileFactory->Append_Sub_Directory (sound_data_path);
-	return ;
 }
 
 
@@ -234,7 +173,7 @@ AnimatedSoundOptionsDialogClass::Load_Animated_Sound_Settings (void)
 //
 /////////////////////////////////////////////////////////////////////////////
 void
-AnimatedSoundOptionsDialogClass::OnSoundPathBrowseButton (void)
+AnimatedSoundOptionsDialogClass::OnSoundPathBrowseButton ()
 {
 	RestrictedFileDialogClass dialog (	TRUE,
 													".wav",
@@ -253,6 +192,4 @@ AnimatedSoundOptionsDialogClass::OnSoundPathBrowseButton (void)
 		CString path = ::Strip_Filename_From_Path (dialog.GetPathName ());
 		SetDlgItemText (IDC_SOUND_FILE_PATH_EDIT, path);
 	}
-
-	return ;
 }

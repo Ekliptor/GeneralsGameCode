@@ -49,6 +49,8 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/ScriptEngine.h"
 
+#include <Utility/algorithm_adapter.h>
+
 
 // PUBLIC DATA ////////////////////////////////////////////////////////////////////////////////////
 Mouse *TheMouse = nullptr;
@@ -85,6 +87,7 @@ static const FieldParse TheMouseCursorFieldParseTable[] =
 	{ "Frames",							INI::parseInt,	nullptr,	offsetof( CursorInfo, numFrames ) },
 	{ "FPS",							INI::parseReal, nullptr, offsetof( CursorInfo, fps)},
 	{ "Directions",							INI::parseInt,	nullptr,	offsetof( CursorInfo, numDirections ) },
+	{ nullptr, nullptr, nullptr, 0 }
 };
 
 static const FieldParse TheMouseFieldParseTable[] =
@@ -110,7 +113,7 @@ static const FieldParse TheMouseFieldParseTable[] =
 	{ "DragTolerance",							INI::parseUnsignedInt,	nullptr,		offsetof( Mouse, m_dragTolerance) },
 	{ "DragTolerance3D",						INI::parseUnsignedInt,	nullptr,		offsetof( Mouse, m_dragTolerance3D) },
 	{ "DragToleranceMS",						INI::parseUnsignedInt,	nullptr,		offsetof( Mouse, m_dragToleranceMS) },
-
+	{ nullptr, nullptr, nullptr, 0 }
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -384,24 +387,49 @@ void Mouse::checkForDrag()
 //-------------------------------------------------------------------------------------------------
 /** Check for mouse click, using allowed drag forgiveness */
 //-------------------------------------------------------------------------------------------------
-Bool Mouse::isClick(const ICoord2D *anchor, const ICoord2D *dest, UnsignedInt previousMouseClick, UnsignedInt currentMouseClick)
+Bool Mouse::isClick(
+	UnsignedInt mouseClickTimeMs0,
+	UnsignedInt mouseClickTimeMs1,
+	const ICoord2D &mouseAnchor0,
+	const ICoord2D &mouseAnchor1) const
 {
-	ICoord2D delta;
-	delta.x = anchor->x - dest->x;
-	delta.y = anchor->y - dest->y;
-
+	const ICoord2D mouseAnchorDelta = mouseAnchor1 - mouseAnchor0;
+	const UnsignedInt timeMsDelta = mouseClickTimeMs1 - mouseClickTimeMs0;
 
 	// if the mouse hasn't moved further than the tolerance distance
 	// or the click took less than the tolerance duration
-	if (	abs(delta.x) > m_dragTolerance
-		||	abs(delta.y) > m_dragTolerance
-		||	currentMouseClick - previousMouseClick > m_dragToleranceMS)
+	// TheSuperHackers @bugfix Now compares the distance in a circle instead of a rectangle.
+	if ( timeMsDelta > m_dragToleranceMS || mouseAnchorDelta.lengthSqr() > sqr(m_dragTolerance) )
 	{
 		return FALSE;
 	}
 	return TRUE;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** Check for mouse click with 3d drag tolerance, using allowed drag forgiveness */
+//-------------------------------------------------------------------------------------------------
+Bool Mouse::isClick(
+	UnsignedInt mouseClickTimeMs0,
+	UnsignedInt mouseClickTimeMs1,
+	const ICoord2D &mouseAnchor0,
+	const ICoord2D &mouseAnchor1,
+	const Coord3D &cameraPos0,
+	const Coord3D &cameraPos1) const
+{
+	if ( !isClick(mouseClickTimeMs0, mouseClickTimeMs1, mouseAnchor0, mouseAnchor1) )
+	{
+		return FALSE;
+	}
+
+	const Coord3D cameraPosDelta = cameraPos1 - cameraPos0;
+
+	if ( cameraPosDelta.lengthSqr() > sqr(m_dragTolerance3D) )
+	{
+		return FALSE;
+	}
+	return TRUE;
+}
 
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -824,7 +852,8 @@ void Mouse::createStreamMessages()
 		{
 			msg = TheMessageStream->appendMessage( GameMessage::MSG_RAW_MOUSE_WHEEL );
 			msg->appendPixelArgument( m_currMouse.pos );
-			msg->appendIntegerArgument( m_currMouse.wheelPos / 120 );  // wheel delta
+			// TheSuperHackers @bugfix Use float wheel delta to preserve fractional values from touchpad input
+			msg->appendRealArgument( m_currMouse.wheelPos / (Real)MOUSE_WHEEL_DELTA );
 			msg->appendIntegerArgument( TheKeyboard->getModifierFlags() );
 		}
 
@@ -1162,7 +1191,7 @@ void Mouse::drawTooltip()
 			yPos -= /*40 +*/ height;
 		}
 
-		Int boxWidth = (m_tooltipAnimateBackground)?(min(width, m_highlightPos)):width;
+		Int boxWidth = (m_tooltipAnimateBackground)?(std::min(m_highlightPos, width)):width;
 
 #define GMC(x) GameMakeColor(x.red, x.green, x.blue, x.alpha)
 #define COLOR(x) GMC(m_tooltipColor##x)
@@ -1240,7 +1269,7 @@ Int Mouse::getCursorIndex(const AsciiString& name)
 
 	/** @todo This is silly to have to define these names from INI in the code ...
 		* that should be changed (CBD) */
-	static const char *CursorININames[NUM_MOUSE_CURSORS] =
+	static const char *CursorININames[] =
 	{
 		//"InvalidMouseCursor",  // this entry is not actually a mouse cursor, but just a
 														 // reminder that it does exist
@@ -1297,6 +1326,7 @@ Int Mouse::getCursorIndex(const AsciiString& name)
 		"ParticleUplinkCannon",
 
 	};
+	static_assert(ARRAY_SIZE(CursorININames) == NUM_MOUSE_CURSORS, "Incorrect array size");
 
 	for (Int i=0; i<NUM_MOUSE_CURSORS; ++i)
 	{

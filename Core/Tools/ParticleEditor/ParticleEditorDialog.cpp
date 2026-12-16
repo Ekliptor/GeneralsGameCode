@@ -92,7 +92,7 @@ int DebugWindowDialog::OnCreate(LPCREATESTRUCT lpCreateStruct)
 	return CDialog::OnCreate(lpCreateStruct);
 }
 
-void DebugWindowDialog::InitPanel( void )
+void DebugWindowDialog::InitPanel()
 {
 	CComboBox* pCombo;
 
@@ -194,7 +194,7 @@ void DebugWindowDialog::InitPanel( void )
 	}
 }
 
-HWND DebugWindowDialog::GetMainWndHWND(void)
+HWND DebugWindowDialog::GetMainWndHWND()
 {
 	return mMainWndHWND;
 }
@@ -234,7 +234,7 @@ void DebugWindowDialog::OnSize(UINT nType, int cx, int cy)
 	}
 }
 
-void DebugWindowDialog::clearAllParticleSystems(void)
+void DebugWindowDialog::clearAllParticleSystems()
 {
 	CComboBox* combo = (CComboBox*) GetDlgItem(IDC_PSEd_ParticleSystem);
 	if (!combo) {
@@ -245,7 +245,7 @@ void DebugWindowDialog::clearAllParticleSystems(void)
 	combo->ResetContent();
 }
 
-void DebugWindowDialog::clearAllThingTemplates( void )
+void DebugWindowDialog::clearAllThingTemplates()
 {
 	m_listOfThingTemplates.clear();
 	// this is a kindof(dirty_hack), because there's no way at runtime to verify that
@@ -296,7 +296,7 @@ void DebugWindowDialog::OnReloadTextures()
 	m_shouldReloadTextures = true;
 }
 
-Bool DebugWindowDialog::hasSelectionChanged(void)
+Bool DebugWindowDialog::hasSelectionChanged()
 {
 	if (m_changeHasOcurred) {
 		m_changeHasOcurred = false;
@@ -1092,7 +1092,7 @@ void DebugWindowDialog::getSwitchFromSystem( IN SwitchType switchType, OUT Bool&
 	{
 		case ST_HOLLOW: switchVal = m_particleSystem->m_isEmissionVolumeHollow; break;
 		case ST_ONESHOT: switchVal = m_particleSystem->m_isOneShot; break;
-		case ST_ALIGNXY: switchVal = m_particleSystem->m_isGroundAligned; break;
+		case ST_ALIGNXY: switchVal = m_particleSystem->m_particleAlignment == ParticleSystemInfo::PARTICLE_ALIGNMENT_XYPLANAR; break;
 		case ST_EMITABOVEGROUNDONLY: switchVal = m_particleSystem->m_isEmitAboveGroundOnly; break;
 		case ST_PARTICLEUPTOWARDSEMITTER: switchVal = m_particleSystem->m_isParticleUpTowardsEmitter; break;
 	};
@@ -1108,7 +1108,7 @@ void DebugWindowDialog::updateSwitchToSystem( IN SwitchType switchType, IN const
 	{
 		case ST_HOLLOW: m_particleSystem->m_isEmissionVolumeHollow = switchVal; break;
 		case ST_ONESHOT: m_particleSystem->m_isOneShot = switchVal; break;
-		case ST_ALIGNXY: m_particleSystem->m_isGroundAligned = switchVal; break;
+		case ST_ALIGNXY: m_particleSystem->m_particleAlignment = switchVal ? ParticleSystemInfo::PARTICLE_ALIGNMENT_XYPLANAR : ParticleSystemInfo::PARTICLE_ALIGNMENT_BILLBOARD; break;
 		case ST_EMITABOVEGROUNDONLY: m_particleSystem->m_isEmitAboveGroundOnly = switchVal; break;
 		case ST_PARTICLEUPTOWARDSEMITTER: m_particleSystem->m_isParticleUpTowardsEmitter = switchVal; break;
 	};
@@ -1246,7 +1246,8 @@ void DebugWindowDialog::performUpdate( IN Bool toUI )
 
 	static char buff[ARBITRARY_BUFF_SIZE];
 
-	{	// Update the emission type, velocity type, particle type and shader type.
+	{
+		// Update the emission type, velocity type, particle type and shader type.
 
 		CComboBox *pCombo;
 
@@ -1336,7 +1337,8 @@ void DebugWindowDialog::performUpdate( IN Bool toUI )
 		}
 	}
 
-	{	// update the minimum and maximum for Angle X, Y and Z, and Angular X, Y, and Z
+	{
+		// update the minimum and maximum for Angle X, Y and Z, and Angular X, Y, and Z
 
 		CWnd *pWnd;
 		pWnd = GetDlgItem(IDC_PSEd_AngleXMin);
@@ -1520,7 +1522,8 @@ void DebugWindowDialog::performUpdate( IN Bool toUI )
 		}
 	}
 
-	{	// update the damping values.
+	{
+		// update the damping values.
 		CWnd *pWnd;
 		pWnd = GetDlgItem(IDC_PSEd_AngleDampingMin);
 		if (pWnd) {
@@ -1567,7 +1570,8 @@ void DebugWindowDialog::performUpdate( IN Bool toUI )
 		}
 	}
 
-	{ // update gravity
+	{
+		// update gravity
 		CWnd *pWnd;
 		pWnd = GetDlgItem(IDC_PSEd_Gravity);
 		if (pWnd) {
@@ -1581,7 +1585,8 @@ void DebugWindowDialog::performUpdate( IN Bool toUI )
 		}
 	}
 
-	{	// all the kids need to update too.
+	{
+		// all the kids need to update too.
 		m_colorAlphaDialog.performUpdate(toUI);
 		m_switchesDialog.performUpdate(toUI);
 		m_moreParmsDialog.performUpdate(toUI);
@@ -1596,7 +1601,7 @@ void DebugWindowDialog::OnParticleSystemEdit()
 	signalParticleSystemEdit();
 }
 
-void DebugWindowDialog::signalParticleSystemEdit( void )
+void DebugWindowDialog::signalParticleSystemEdit()
 {
 	performUpdate(false);
 }
@@ -1662,7 +1667,7 @@ void DebugWindowDialog::OnEditMoreParms()
 	}
 }
 
-Bool DebugWindowDialog::shouldWriteINI( void )
+Bool DebugWindowDialog::shouldWriteINI()
 {
 	if (m_shouldWriteINI) {
 		m_shouldWriteINI = false;
@@ -1672,7 +1677,7 @@ Bool DebugWindowDialog::shouldWriteINI( void )
 	return false;
 }
 
-Bool DebugWindowDialog::hasRequestedReload( void )
+Bool DebugWindowDialog::hasRequestedReload()
 {
 	if (m_shouldReload) {
 		m_shouldReload = false;
@@ -1682,12 +1687,12 @@ Bool DebugWindowDialog::hasRequestedReload( void )
 	return false;
 }
 
-Bool DebugWindowDialog::shouldBusyWait( void )
+Bool DebugWindowDialog::shouldBusyWait()
 {
 	return m_shouldBusyWait;
 }
 
-Bool DebugWindowDialog::shouldUpdateParticleCap( void )
+Bool DebugWindowDialog::shouldUpdateParticleCap()
 {
 	if (m_shouldUpdateParticleCap) {
 		m_shouldUpdateParticleCap = false;
@@ -1697,7 +1702,7 @@ Bool DebugWindowDialog::shouldUpdateParticleCap( void )
 	return false;
 }
 
-Bool DebugWindowDialog::shouldReloadTextures( void )
+Bool DebugWindowDialog::shouldReloadTextures()
 {
 	if (m_shouldReloadTextures) {
 		m_shouldReloadTextures = false;
@@ -1707,7 +1712,7 @@ Bool DebugWindowDialog::shouldReloadTextures( void )
 	return false;
 }
 
-Bool DebugWindowDialog::shouldKillAllParticleSystems( void )
+Bool DebugWindowDialog::shouldKillAllParticleSystems()
 {
 	if (m_shouldKillAllParticleSystems) {
 		m_shouldKillAllParticleSystems = false;
@@ -1722,7 +1727,7 @@ void DebugWindowDialog::OnSysCommand(UINT nID, LPARAM lParam)
 	CDialog::OnSysCommand(nID, lParam);
 }
 
-void DebugWindowDialog::OnReloadSystem( void )
+void DebugWindowDialog::OnReloadSystem()
 {
 	m_shouldReload = true;
 }
@@ -1776,7 +1781,7 @@ void DebugWindowDialog::updateCurrentNumParticles( IN int particleCount )
 	pWnd->SetWindowText(buff);
 }
 
-int DebugWindowDialog::getNewParticleCap( void )
+int DebugWindowDialog::getNewParticleCap()
 {
 	static char buff[ARBITRARY_BUFF_SIZE];
 	CWnd *pWnd = GetDlgItem(IDC_PSEd_CurrentParticleCap);

@@ -43,7 +43,8 @@
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
 #include <io.h>
 #include <assert.h>
-#include <WWCommon.h>
+#include <WWLib/WWCommon.h>
+#include <Utility/bit_adapter.h>
 
 // USER INCLUDES //////////////////////////////////////////////////////////////
 #include "Common/Debug.h"
@@ -74,7 +75,7 @@ ImagePacker *TheImagePacker = nullptr;
 // ImagePacker::createNewTexturePage ==========================================
 /** Create a new texture page and add to the list */
 //=============================================================================
-TexturePage *ImagePacker::createNewTexturePage( void )
+TexturePage *ImagePacker::createNewTexturePage()
 {
 	TexturePage *page;
 
@@ -119,7 +120,7 @@ TexturePage *ImagePacker::createNewTexturePage( void )
 	* Returns FALSE to cancel build
 	*/
 //=============================================================================
-Bool ImagePacker::validateImages( void )
+Bool ImagePacker::validateImages()
 {
 	UnsignedInt i;
 	ImageInfo *image;
@@ -192,7 +193,7 @@ Bool ImagePacker::validateImages( void )
 /** Pack all the images in the image list, starting from the top and
 	* working from there */
 //=============================================================================
-Bool ImagePacker::packImages( void )
+Bool ImagePacker::packImages()
 {
 	UnsignedInt i;
 	TexturePage *page = nullptr;
@@ -270,7 +271,7 @@ Bool ImagePacker::packImages( void )
 	* of the packed images along with a definition file for which images
 	* are where on the page */
 //=============================================================================
-void ImagePacker::writeFinalTextures( void )
+void ImagePacker::writeFinalTextures()
 {
 	TexturePage *page;
 	Bool errors = FALSE;
@@ -348,7 +349,7 @@ static Int sortImageCompare( const void *aa, const void *bb )
 // ImagePacker::sortImageList =================================================
 /** Sort the image list */
 //=============================================================================
-void ImagePacker::sortImageList( void )
+void ImagePacker::sortImageList()
 {
 
 	// sort all images so that largest area ones are first
@@ -450,7 +451,7 @@ void ImagePacker::addImagesInDirectory( char *dir )
 	* to cancel the process
 	*/
 //=============================================================================
-Bool ImagePacker::checkOutputDirectory( void )
+Bool ImagePacker::checkOutputDirectory()
 {
 	WIN32_FIND_DATA item;  // search item
 	HANDLE hFile;  // handle for search resources
@@ -559,7 +560,7 @@ Bool ImagePacker::checkOutputDirectory( void )
 // ImagePacker::resetPageList =================================================
 /** Clear the page list */
 //=============================================================================
-void ImagePacker::resetPageList( void )
+void ImagePacker::resetPageList()
 {
 	TexturePage *next;
 
@@ -581,7 +582,7 @@ void ImagePacker::resetPageList( void )
 // ImagePacker::resetImageDirectoryList =======================================
 /** Clear the image directory list */
 //=============================================================================
-void ImagePacker::resetImageDirectoryList( void )
+void ImagePacker::resetImageDirectoryList()
 {
 	ImageDirectory *next;
 
@@ -602,7 +603,7 @@ void ImagePacker::resetImageDirectoryList( void )
 // ImagePacker::resetImageList ================================================
 /** Clear the image list */
 //=============================================================================
-void ImagePacker::resetImageList( void )
+void ImagePacker::resetImageList()
 {
 
 	delete [] m_imageList;
@@ -826,18 +827,7 @@ void ImagePacker::addImage( char *path )
 	info->m_area = info->m_size.x * info->m_size.y;
 
 	// save the filename only without path
-	Int i;
-	char *c;
-	for( i = len - 1; i >= 0; i-- )
-	{
-
-		if( path[ i ] == '\\' )
-		{
-			c = &path[ i + 1 ];
-			break;
-		}
-
-	}
+	const char *c = getFileName( path );
 
 	Int nameLen = strlen( c );
 	info->m_filenameOnly = new char[ nameLen + 1 ];
@@ -859,7 +849,7 @@ void ImagePacker::addImage( char *path )
 // ImagePacker::generateINIFile ===============================================
 /** Generate the INI image file definition for the final packed images */
 //=============================================================================
-Bool ImagePacker::generateINIFile( void )
+Bool ImagePacker::generateINIFile()
 {
 	FILE *fp;
 	char filename[ _MAX_PATH ];
@@ -954,19 +944,10 @@ Bool ImagePacker::getSettingsFromDialog( HWND dialog )
 	// if we are using a user target image size, it must be a power of 2
 	if( IsDlgButtonChecked( dialog, RADIO_TARGET_OTHER ) )
 	{
-		UnsignedInt size, val;
-		Int bitCount = 0;
+		UnsignedInt size = GetDlgItemInt( dialog, EDIT_WIDTH, nullptr, FALSE );
 
-		size = GetDlgItemInt( dialog, EDIT_WIDTH, nullptr, FALSE );
-		for( val = size; val; val >>= 1 )
-			if( BitIsSet( val, 0x1 ) )
-				bitCount++;
-
-		//
-		// if bit count was not 1, this is not a power of 2 ... it also
-		// guards us from entering a size of zero :)
-		//
-		if( bitCount != 1 )
+		// has_single_bit also rejects a size of zero
+		if( !std::has_single_bit( size ) )
 		{
 
 			MessageBox( nullptr, "The target image size must be a power of 2.",
@@ -1092,7 +1073,7 @@ Bool ImagePacker::getSettingsFromDialog( HWND dialog )
 // ImagePacker::ImagePacker ===================================================
 /** */
 //=============================================================================
-ImagePacker::ImagePacker( void )
+ImagePacker::ImagePacker()
 {
 
 	m_hWnd = nullptr;
@@ -1127,7 +1108,7 @@ ImagePacker::ImagePacker( void )
 // ImagePacker::~ImagePacker ==================================================
 /** */
 //=============================================================================
-ImagePacker::~ImagePacker( void )
+ImagePacker::~ImagePacker()
 {
 
 	// delete our lists
@@ -1143,7 +1124,7 @@ ImagePacker::~ImagePacker( void )
 // ImagePacker::init ==========================================================
 /** Initialize the image packer system */
 //=============================================================================
-Bool ImagePacker::init( void )
+Bool ImagePacker::init()
 {
 
 	// allocate a targa to read the headers for the images
@@ -1175,7 +1156,7 @@ void ImagePacker::statusMessage( const char *message )
 // ImagePacker::process =======================================================
 /** Run the packing process */
 //=============================================================================
-Bool ImagePacker::process( void )
+Bool ImagePacker::process()
 {
 
 	// build the output directory based on the base name of the output images

@@ -54,14 +54,14 @@ static void calcNewLight(Int lr, Int fb, Vector3 *newLight)
 	newLight->Set(0,0,-1);
 	Real yAngle = PI*(lr-90)/180;
 	Real xAngle = PI*(fb-90)/180;
-	Real zAngle = xAngle * WWMath::Sin(yAngle);
-	xAngle *= WWMath::Cos(yAngle);
+	Real zAngle = xAngle * WWMath::Sinf(yAngle);
+	xAngle *= WWMath::Cosf(yAngle);
 	newLight->Rotate_Y(yAngle);
 	newLight->Rotate_X(xAngle);
 	newLight->Rotate_Z(zAngle);
 }
 
-void GlobalLightOptions::updateEditFields(void)
+void GlobalLightOptions::updateEditFields()
 {
 	m_updating = true;
 	CString str;
@@ -94,8 +94,8 @@ void GlobalLightOptions::updateEditFields(void)
 void GlobalLightOptions::showLightFeedback(Int lightIndex)
 {
 	Vector3 light(0,0,0);
-	light.X = sin(PI/2.0f+m_angleElevation[lightIndex]/180.0f*PI)*cos(m_angleAzimuth[lightIndex]/180.0f*PI);// -WWMath::Sin(PI*(m_angleLR[lightIndex]-90)/180);
-	light.Y = sin(PI/2.0f+m_angleElevation[lightIndex]/180.0f*PI)*sin(m_angleAzimuth[lightIndex]/180.0f*PI);//-WWMath::Sin(PI*(m_angleFB[lightIndex]-90)/180);
+	light.X = sin(PI/2.0f+m_angleElevation[lightIndex]/180.0f*PI)*cos(m_angleAzimuth[lightIndex]/180.0f*PI);// -WWMath::Sinf(PI*(m_angleLR[lightIndex]-90)/180);
+	light.Y = sin(PI/2.0f+m_angleElevation[lightIndex]/180.0f*PI)*sin(m_angleAzimuth[lightIndex]/180.0f*PI);//-WWMath::Sinf(PI*(m_angleFB[lightIndex]-90)/180);
 	light.Z = cos (PI/2.0f+m_angleElevation[lightIndex]/180.0f*PI);
 
 	WbView3d * pView = CWorldBuilderDoc::GetActive3DView();
@@ -109,8 +109,8 @@ void GlobalLightOptions::showLightFeedback(Int lightIndex)
 void GlobalLightOptions::applyAngle(Int lightIndex)
 {
 	Vector3 light(0,0,0);
-	light.X = sin(PI/2.0f+m_angleElevation[lightIndex]/180.0f*PI)*cos(m_angleAzimuth[lightIndex]/180.0f*PI);// -WWMath::Sin(PI*(m_angleLR[lightIndex]-90)/180);
-	light.Y = sin(PI/2.0f+m_angleElevation[lightIndex]/180.0f*PI)*sin(m_angleAzimuth[lightIndex]/180.0f*PI);//-WWMath::Sin(PI*(m_angleFB[lightIndex]-90)/180);
+	light.X = sin(PI/2.0f+m_angleElevation[lightIndex]/180.0f*PI)*cos(m_angleAzimuth[lightIndex]/180.0f*PI);// -WWMath::Sinf(PI*(m_angleLR[lightIndex]-90)/180);
+	light.Y = sin(PI/2.0f+m_angleElevation[lightIndex]/180.0f*PI)*sin(m_angleAzimuth[lightIndex]/180.0f*PI);//-WWMath::Sinf(PI*(m_angleFB[lightIndex]-90)/180);
 	light.Z = cos (PI/2.0f+m_angleElevation[lightIndex]/180.0f*PI);
 
 	CString str;
@@ -141,18 +141,16 @@ void GlobalLightOptions::applyAngle(Int lightIndex)
 static void SpitLights()
 {
 #ifdef DEBUG_LOGGING
-	CString lightstrings[100];
 	DEBUG_LOG(("GlobalLighting\n"));
 	Int redA, greenA, blueA;
 	Int redD, greenD, blueD;
 	Real x, y, z;
-	CString times[4];
-	CString lights[3];
+	const char* times[4];
 	times[0] = "Morning";
 	times[1] = "Afternoon";
 	times[2] = "Evening";
 	times[3] = "Night";
-
+	const char* lights[3];
 	lights[0] = "";
 	lights[1] = "2";
 	lights[2] = "3";

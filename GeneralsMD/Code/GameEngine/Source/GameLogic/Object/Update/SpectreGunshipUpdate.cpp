@@ -63,6 +63,8 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 
+#include <Utility/algorithm_adapter.h>
+
 
 
 
@@ -177,7 +179,7 @@ void SpectreGunshipUpdate::onObjectCreated()
 	}
 
 	m_specialPowerModule = obj->getSpecialPowerModule( data->m_specialPowerTemplate );
-  m_satellitePosition.set( obj->getPosition() );
+  m_satellitePosition.set( *obj->getPosition() );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -193,15 +195,15 @@ Bool SpectreGunshipUpdate::initiateIntentToDoSpecialPower(const SpecialPowerTemp
 
 	if( !BitIsSet( commandOptions, COMMAND_FIRED_BY_SCRIPT ) )
 	{
-		m_initialTargetPosition.set( targetPos );
-		m_overrideTargetDestination.set( targetPos );
-    m_gattlingTargetPosition.set( targetPos );
+		m_initialTargetPosition.set( *targetPos );
+		m_overrideTargetDestination.set( *targetPos );
+    m_gattlingTargetPosition.set( *targetPos );
 	}
 	else
 	{
 		UnsignedInt now = TheGameLogic->getFrame();
 		m_specialPowerModule->setReadyFrame( now );
-   	m_initialTargetPosition.set( targetPos );
+   	m_initialTargetPosition.set( *targetPos );
 		setLogicalStatus( GUNSHIP_STATUS_INSERTING );
 	}
 
@@ -306,7 +308,7 @@ Bool SpectreGunshipUpdate::isPointOffMap( const Coord3D& testPos ) const
 	Region3D mapRegion;
 	TheTerrainLogic->getExtentIncludingBorder( &mapRegion );
 
-	if (!mapRegion.isInRegionNoZ( &testPos ))
+	if (!mapRegion.containsWithin( testPos.asCoord2D() ))
 		return true;
 
 	return false;
@@ -340,7 +342,7 @@ public:
 	}
 
 #if defined(RTS_DEBUG)
-	virtual const char* debugGetName() { return "PartitionFilterLiveMapEnemies"; }
+	virtual const char* debugGetName() override { return "PartitionFilterLiveMapEnemies"; }
 #endif
 };
 //-----------------------------------------------------------------------------
@@ -406,7 +408,7 @@ UpdateSleepTime SpectreGunshipUpdate::update()
 
         //perigee is the point in the orbital arc nearest the satellite being captured
         Coord3D perigee = *gunship->getPosition();
-        perigee.sub( &m_initialTargetPosition );
+        perigee.sub( m_initialTargetPosition );
         perigee.z = zero;
         Real distanceToTarget = perigee.length();
         perigee.normalize();
@@ -419,7 +421,7 @@ UpdateSleepTime SpectreGunshipUpdate::update()
 
         // declination intersects line [p][a], given an attack slope of n1/n2
         Coord3D declination;
-        Real n1 = min( ORBIT_INSERTION_SLOPE_MAX, max(ORBIT_INSERTION_SLOPE_MIN, data->m_orbitInsertionSlope) );
+        Real n1 = std::min( std::max(data->m_orbitInsertionSlope, ORBIT_INSERTION_SLOPE_MIN), ORBIT_INSERTION_SLOPE_MAX );
         Real n2 = ONE - n1;
         declination.z = zero;
         declination.x = ( perigee.x * n1 ) + ( apogee.x * n2 );
@@ -442,7 +444,7 @@ UpdateSleepTime SpectreGunshipUpdate::update()
 
         //Constrain Target Override to the targeting radius
         Coord3D overrideTargetDelta = m_initialTargetPosition;
-        overrideTargetDelta.sub( &m_overrideTargetDestination );
+        overrideTargetDelta.sub( m_overrideTargetDestination );
         if ( overrideTargetDelta.length() > constraintRadius )
         {
           overrideTargetDelta.normalize();
@@ -615,8 +617,13 @@ UpdateSleepTime SpectreGunshipUpdate::update()
 
 
           // GATTLING TARGETING LOGIC------------------------------------------
+#if RETAIL_COMPATIBLE_CRC
+				  // TheSuperHackers @fix The particle system is now decoupled from the logic crc
 				  const ParticleSystemTemplate *tmp = data->m_gattlingStrafeFXParticleSystem;
 				  if (tmp && gattling && gattling->testStatus( OBJECT_STATUS_IS_FIRING_WEAPON) )
+#else
+				  if (gattling && gattling->testStatus( OBJECT_STATUS_IS_FIRING_WEAPON) )
+#endif
 				  {
 
 
@@ -626,7 +633,7 @@ UpdateSleepTime SpectreGunshipUpdate::update()
 
 
             Coord3D delta = m_positionToShootAt;
-            delta.sub( &m_gattlingTargetPosition );
+            delta.sub( m_gattlingTargetPosition );
             Real dist = delta.length();
             if ( dist < data->m_strafingIncrement )
             {
@@ -638,7 +645,7 @@ UpdateSleepTime SpectreGunshipUpdate::update()
               m_okToFireHowitzerCounter = ZERO;
               delta.normalize();
               delta.scale( data->m_strafingIncrement );
-              m_gattlingTargetPosition.add( &delta );
+              m_gattlingTargetPosition.add( delta );
             }
 
 
@@ -649,7 +656,7 @@ UpdateSleepTime SpectreGunshipUpdate::update()
 			{
 
 				// This makes the client smoke effects of the gattling cannon strafing the ground toward the attack position
-						  ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(tmp);
+						  ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(data->m_gattlingStrafeFXParticleSystem);
 						  if (sys)
 				{
 				  Coord3D impactPosition;
@@ -793,7 +800,7 @@ void SpectreGunshipUpdate::disengageAndDepartAO( Object *gunship )
     Real mapSize = 99999.0f;
     exitPoint.x *= mapSize;
     exitPoint.y *= mapSize;
-    exitPoint.add( gunship->getPosition() );
+    exitPoint.add( *gunship->getPosition() );
 
     shipAI->aiMoveToPosition( &exitPoint, CMD_FROM_AI );
 
@@ -821,8 +828,6 @@ void SpectreGunshipUpdate::disengageAndDepartAO( Object *gunship )
 
 
   cleanUp();
-
-  return;
 
 }
 

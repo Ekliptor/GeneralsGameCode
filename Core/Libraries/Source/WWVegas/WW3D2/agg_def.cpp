@@ -37,12 +37,12 @@
 #ifdef RTS_RENDERER_DX8
 #include "htree.h"
 #include "w3derr.h"
-#include "chunkio.h"
-#include "wwdebug.h"
+#include "WWLib/chunkio.h"
+#include "WWDebug/wwdebug.h"
 #include "assetmgr.h"
 #include "matinfo.h"
 #include "texture.h"
-#include "wwstring.h"
+#include "WWLib/wwstring.h"
 
 #include <windows.h>
 
@@ -72,7 +72,6 @@ AggregateDefClass::AggregateDefClass ()
 	::memset (&m_Info, 0, sizeof (m_Info));
 	::memset (&m_MiscInfo, 0, sizeof (m_MiscInfo));
 	m_MiscInfo.OriginalClassID = RenderObjClass::CLASSID_HLOD;
-	return ;
 }
 
 
@@ -90,7 +89,6 @@ AggregateDefClass::AggregateDefClass (const AggregateDefClass &src)
 
 	// Invoke the assignment operator
 	(*this) = src;
-	return ;
 }
 
 
@@ -107,7 +105,6 @@ AggregateDefClass::AggregateDefClass (RenderObjClass &base_model)
 	m_MiscInfo.OriginalClassID = RenderObjClass::CLASSID_HLOD;
 
 	Initialize (base_model);
-	return ;
 }
 
 
@@ -126,7 +123,6 @@ AggregateDefClass::~AggregateDefClass ()
 	}
 
 	Free_Subobject_List ();
-	return ;
 }
 
 
@@ -188,7 +184,6 @@ AggregateDefClass::Free_Subobject_List ()
 
 	// Reset the lists contents
 	m_SubobjectList.Delete_All ();
-	return ;
 }
 
 
@@ -305,8 +300,6 @@ AggregateDefClass::Attach_Subobjects (RenderObjClass &base_model)
 			}
 		}
 	}
-
-	return ;
 }
 
 
@@ -354,9 +347,8 @@ AggregateDefClass::Load_Assets (const char *passet_name)
 		char path[MAX_PATH];
 		::GetCurrentDirectory (sizeof (path), path);
 
-		// Ensure the path is directory delimited
-		if (path[::lstrlen(path)-1] != '\\') {
-			::lstrcat (path, "\\");
+		if (!ensureTrailingSeparatorInPath (path, ARRAY_SIZE (path)).ok) {
+			return false;
 		}
 
 		// Assume the filename is simply the "asset name" + the w3d extension
@@ -409,7 +401,6 @@ AggregateDefClass::Initialize (RenderObjClass &base_model)
 
 	// Release the model if necessary
 	REF_PTR_RELEASE (pvanilla_model);
-	return ;
 }
 
 
@@ -495,8 +486,6 @@ AggregateDefClass::Build_Subobject_List
 		}
 		node_list.Delete_All ();
 	}
-
-	return ;
 }
 
 
@@ -679,7 +668,6 @@ AggregateDefClass::Add_Subobject (const W3dAggregateSubobjectStruct &subobj_info
 
 	// Add this new entry to the list
 	m_SubobjectList.Add (pnew_entry);
-	return ;
 }
 
 

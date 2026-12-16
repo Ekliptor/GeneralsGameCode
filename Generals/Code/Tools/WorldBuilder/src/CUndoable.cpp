@@ -32,6 +32,7 @@
 #include "GameLogic/SidesList.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "Common/Debug.h"
+#include "Common/ThingTemplate.h"
 #include "mapobjectprops.h"
 #include "ObjectOptions.h"
 #include "BuildList.h"
@@ -47,7 +48,7 @@
 //
 /// Undoable - destructor.
 //
-Undoable::~Undoable(void)
+Undoable::~Undoable()
 {
 	REF_PTR_RELEASE(mNext);
 }
@@ -56,7 +57,7 @@ Undoable::~Undoable(void)
 //
 /// Create a new undoable.
 //
-Undoable::Undoable(void):
+Undoable::Undoable():
 	mNext(nullptr)
 {
 }
@@ -72,7 +73,7 @@ void Undoable::LinkNext(Undoable *pNext)
 //
 /// Redo defaults to Do().
 //
-void Undoable::Redo(void)
+void Undoable::Redo()
 {
 	Do();
 }
@@ -86,7 +87,7 @@ void Undoable::Redo(void)
 //
 /// destructor.
 //
-WBDocUndoable::~WBDocUndoable(void)
+WBDocUndoable::~WBDocUndoable()
 {
 	REF_PTR_RELEASE(mPNewHeightMapData);
 	REF_PTR_RELEASE(mPOldHeightMapData);
@@ -117,7 +118,7 @@ WBDocUndoable::WBDocUndoable(CWorldBuilderDoc *pDoc, WorldHeightMapEdit *pNewHtM
 //
 /// Set the new height map.
 //
-void WBDocUndoable::Do(void)
+void WBDocUndoable::Do()
 {
 	mPDoc->SetHeightMap(mPNewHeightMapData, false);		// SetHeightMap but don't inval.
 	if (m_offsetObjects) {
@@ -151,7 +152,7 @@ void WBDocUndoable::Do(void)
 //
 /// Set the new height map.
 //
-void WBDocUndoable::Redo(void)
+void WBDocUndoable::Redo()
 {
 	// Cause the terrain texture to be regenerated.
 	mPNewHeightMapData->resetResources();
@@ -176,7 +177,7 @@ void WBDocUndoable::Redo(void)
 //
 /// Restore the old height map.
 //
-void WBDocUndoable::Undo(void)
+void WBDocUndoable::Undo()
 {
 	// Cause the terrain texture to be regenerated.
 	mPOldHeightMapData->resetResources();
@@ -204,7 +205,7 @@ void WBDocUndoable::Undo(void)
 //
 // AddObjectUndoable - destructor.
 //
-AddObjectUndoable::~AddObjectUndoable(void)
+AddObjectUndoable::~AddObjectUndoable()
 {
 	m_pDoc = nullptr;  // not ref counted.
 	if (!m_addedToList) {
@@ -230,7 +231,7 @@ AddObjectUndoable::AddObjectUndoable(CWorldBuilderDoc *pDoc, MapObject *pObjectT
 //
 /// Set the new mipping values, and force an inval of the windows.
 //
-void AddObjectUndoable::Do(void)
+void AddObjectUndoable::Do()
 {
 //	WorldHeightMapEdit *pMap = m_pDoc->GetHeightMap();
 	MapObject *pCur = m_objectToAdd;
@@ -291,7 +292,7 @@ void AddObjectUndoable::Do(void)
 //
 // Restore the old mipping values, and inval.
 //
-void AddObjectUndoable::Undo(void)
+void AddObjectUndoable::Undo()
 {
 //	WorldHeightMapEdit *pMap = m_pDoc->GetHeightMap();
 	DEBUG_ASSERTCRASH(m_addedToList,("oops"));
@@ -323,7 +324,7 @@ void AddObjectUndoable::Undo(void)
 /*************************************************************************
 **                             MoveInfo
 ***************************************************************************/
-MoveInfo::~MoveInfo(void)
+MoveInfo::~MoveInfo()
 {
 	m_objectToModify=nullptr; // The map info list owns these, don't delete.
 	MoveInfo *pCur = m_next;
@@ -346,6 +347,8 @@ MoveInfo::MoveInfo( MapObject *pObjToMove):
 	m_oldLocation = *m_objectToModify->getLocation();
 	m_newThing = m_objectToModify->getThingTemplate();
 	m_oldThing = m_objectToModify->getThingTemplate();
+	m_newName = m_objectToModify->getName();
+	m_oldName = m_objectToModify->getName();
 }
 
 //
@@ -375,6 +378,7 @@ void MoveInfo::SetZOffset(CWorldBuilderDoc *pDoc, Real z)
 void MoveInfo::SetThingTemplate(CWorldBuilderDoc *pDoc, const ThingTemplate* thing)
 {
 	m_newThing = thing;
+	m_newName = thing->getName();
 	DoMove(pDoc);
 }
 
@@ -403,12 +407,8 @@ void MoveInfo::DoMove(CWorldBuilderDoc *pDoc)
 	m_objectToModify->setLocation(&m_newLocation);
 	pDoc->invalObject(m_objectToModify);
 
-	if (m_newThing != m_oldThing) {
-		m_objectToModify->setThingTemplate(m_newThing);
-	}
-	if (m_newName != m_oldName) {
-		m_objectToModify->setName(m_newName);
-	}
+	m_objectToModify->setThingTemplate(m_newThing);
+	m_objectToModify->setName(m_newName);
 }
 
 void MoveInfo::UndoMove(CWorldBuilderDoc *pDoc)
@@ -418,12 +418,8 @@ void MoveInfo::UndoMove(CWorldBuilderDoc *pDoc)
 	m_objectToModify->setLocation(&m_oldLocation);
 	pDoc->invalObject(m_objectToModify);
 
-	if (m_newThing != m_oldThing) {
-		m_objectToModify->setThingTemplate(m_oldThing);
-	}
-	if (m_newName != m_oldName) {
-		m_objectToModify->setName(m_oldName);
-	}
+	m_objectToModify->setThingTemplate(m_oldThing);
+	m_objectToModify->setName(m_oldName);
 }
 
 /*************************************************************************
@@ -432,7 +428,7 @@ void MoveInfo::UndoMove(CWorldBuilderDoc *pDoc)
 //
 // ModifyObjectUndoable - destructor.
 //
-ModifyObjectUndoable::~ModifyObjectUndoable(void)
+ModifyObjectUndoable::~ModifyObjectUndoable()
 {
 	m_pDoc = nullptr;  // not ref counted.
 	if (m_moveList) {
@@ -536,7 +532,7 @@ void ModifyObjectUndoable::SetName(AsciiString name)
 //
 /// Set the new values, and force an inval of the windows.
 //
-void ModifyObjectUndoable::Do(void)
+void ModifyObjectUndoable::Do()
 {
 	// Already done.
 }
@@ -544,7 +540,7 @@ void ModifyObjectUndoable::Do(void)
 //
 /// Set the new values, and force an inval of the windows.
 //
-void ModifyObjectUndoable::Redo(void)
+void ModifyObjectUndoable::Redo()
 {
 	MoveInfo *pCur = m_moveList;
 	while (pCur) {
@@ -562,7 +558,7 @@ void ModifyObjectUndoable::Redo(void)
 //
 // Restore the old mipping values, and inval.
 //
-void ModifyObjectUndoable::Undo(void)
+void ModifyObjectUndoable::Undo()
 {
 	MoveInfo *pCur = m_moveList;
 	while (pCur) {
@@ -580,7 +576,7 @@ void ModifyObjectUndoable::Undo(void)
 /*************************************************************************
 **                             FlagsInfo
 ***************************************************************************/
-FlagsInfo::~FlagsInfo(void)
+FlagsInfo::~FlagsInfo()
 {
 	m_objectToModify=nullptr; // The map info list owns these, don't delete.
 	FlagsInfo *pCur = m_next;
@@ -646,7 +642,7 @@ void FlagsInfo::UndoFlags(CWorldBuilderDoc *pDoc)
 //
 // ModifyFlagsUndoable - destructor.
 //
-ModifyFlagsUndoable::~ModifyFlagsUndoable(void)
+ModifyFlagsUndoable::~ModifyFlagsUndoable()
 {
 	m_pDoc = nullptr;  // not ref counted.
 
@@ -682,7 +678,7 @@ ModifyFlagsUndoable::ModifyFlagsUndoable(CWorldBuilderDoc *pDoc, Int flagMask, I
 //
 /// Set the new values, and force an inval of the objects.
 //
-void ModifyFlagsUndoable::Do(void)
+void ModifyFlagsUndoable::Do()
 {
 	FlagsInfo *pCur = m_flagsList;
 	while (pCur) {
@@ -694,7 +690,7 @@ void ModifyFlagsUndoable::Do(void)
 //
 /// Set the new values, and force an inval of the objects.
 //
-void ModifyFlagsUndoable::Redo(void)
+void ModifyFlagsUndoable::Redo()
 {
 	Do();
 }
@@ -702,7 +698,7 @@ void ModifyFlagsUndoable::Redo(void)
 //
 // Restore the old mipping values, and inval.
 //
-void ModifyFlagsUndoable::Undo(void)
+void ModifyFlagsUndoable::Undo()
 {
 	FlagsInfo *pCur = m_flagsList;
 	while (pCur) {
@@ -730,7 +726,7 @@ SidesListUndoable::~SidesListUndoable()
 {
 }
 
-void SidesListUndoable::Do(void)
+void SidesListUndoable::Do()
 {
 	*TheSidesList = m_new;
 	MapObjectProps::update();	// ugh, hack to update panel
@@ -742,7 +738,7 @@ void SidesListUndoable::Do(void)
 	p3View->invalObjectInView(nullptr);
 }
 
-void SidesListUndoable::Undo(void)
+void SidesListUndoable::Undo()
 {
 	*TheSidesList = m_old;
 	MapObjectProps::update();	// ugh, hack to update panel
@@ -785,7 +781,7 @@ DictItemUndoable::~DictItemUndoable()
 }
 
 
-void DictItemUndoable::Do(void)
+void DictItemUndoable::Do()
 {
 	for (int i = 0; i < m_numDictsToModify; ++i) {
 		if (m_key == NAMEKEY_INVALID)
@@ -802,7 +798,7 @@ void DictItemUndoable::Do(void)
 	}
 }
 
-void DictItemUndoable::Undo(void)
+void DictItemUndoable::Undo()
 {
 	for (int i = 0; i < m_numDictsToModify; ++i) {
 		if (m_key == NAMEKEY_INVALID)
@@ -854,7 +850,7 @@ void DictItemUndoable::Undo(void)
 /*************************************************************************
 **                             DeleteInfo
 ***************************************************************************/
-DeleteInfo::~DeleteInfo(void)
+DeleteInfo::~DeleteInfo()
 {
 	if (m_didDelete) {
 		deleteInstance(m_objectToDelete);
@@ -933,7 +929,7 @@ void DeleteInfo::UndoDelete(WorldHeightMapEdit *pMap)
 //
 // DeleteObjectUndoable - destructor.
 //
-DeleteObjectUndoable::~DeleteObjectUndoable(void)
+DeleteObjectUndoable::~DeleteObjectUndoable()
 {
 	m_pDoc = nullptr;  // not ref counted.
 
@@ -988,7 +984,7 @@ DeleteObjectUndoable::DeleteObjectUndoable(CWorldBuilderDoc *pDoc):
 //
 /// Delete the objects.
 //
-void DeleteObjectUndoable::Do(void)
+void DeleteObjectUndoable::Do()
 {
 	WorldHeightMapEdit *pMap = m_pDoc->GetHeightMap();
 	DeleteInfo *pCur = m_deleteList;
@@ -1005,7 +1001,8 @@ void DeleteObjectUndoable::Do(void)
 		pInvertedList = tmp;
 	}
 	WbView3d *p3View = m_pDoc->GetActive3DView();
-	if (p3View) { // Shouldn't ever be null, but just in case... jba.
+	if (p3View) {
+		// Shouldn't ever be null, but just in case... jba.
 		p3View->resetRenderObjects();
 		p3View->invalObjectInView(nullptr);
 	}
@@ -1015,7 +1012,7 @@ void DeleteObjectUndoable::Do(void)
 //
 // Restore the old mipping values, and inval.
 //
-void DeleteObjectUndoable::Undo(void)
+void DeleteObjectUndoable::Undo()
 {
 	WorldHeightMapEdit *pMap = m_pDoc->GetHeightMap();
 	DeleteInfo *pCur = m_deleteList;
@@ -1044,7 +1041,7 @@ void DeleteObjectUndoable::Undo(void)
 //
 // AddPolygonUndoable - destructor.
 //
-AddPolygonUndoable::~AddPolygonUndoable(void)
+AddPolygonUndoable::~AddPolygonUndoable()
 {
 	if (m_trigger && !m_isTriggerInList) {
 		DEBUG_ASSERTCRASH(m_trigger->getNext()==nullptr, ("Logic error."));
@@ -1065,7 +1062,7 @@ AddPolygonUndoable::AddPolygonUndoable(PolygonTrigger *pTrig):
 //
 /// Add the trigger.
 //
-void AddPolygonUndoable::Do(void)
+void AddPolygonUndoable::Do()
 {
 	PolygonTrigger::addPolygonTrigger(m_trigger);
 	m_isTriggerInList = true;
@@ -1074,7 +1071,7 @@ void AddPolygonUndoable::Do(void)
 //
 // Remove the trigger.
 //
-void AddPolygonUndoable::Undo(void)
+void AddPolygonUndoable::Undo()
 {
 	PolygonTrigger::removePolygonTrigger(m_trigger);
 	m_isTriggerInList = false;
@@ -1087,7 +1084,7 @@ void AddPolygonUndoable::Undo(void)
 //
 // AddPolygonUndoable - destructor.
 //
-AddPolygonPointUndoable::~AddPolygonPointUndoable(void)
+AddPolygonPointUndoable::~AddPolygonPointUndoable()
 {
 	m_trigger=nullptr;
 }
@@ -1105,7 +1102,7 @@ AddPolygonPointUndoable::AddPolygonPointUndoable(PolygonTrigger *pTrig,
 //
 /// Add the trigger.
 //
-void AddPolygonPointUndoable::Do(void)
+void AddPolygonPointUndoable::Do()
 {
 	m_trigger->addPoint(m_point);
 }
@@ -1113,7 +1110,7 @@ void AddPolygonPointUndoable::Do(void)
 //
 // Remove the trigger.
 //
-void AddPolygonPointUndoable::Undo(void)
+void AddPolygonPointUndoable::Undo()
 {
 	m_point = *m_trigger->getPoint(m_trigger->getNumPoints()-1);
 	m_trigger->deletePoint(m_trigger->getNumPoints()-1);
@@ -1126,7 +1123,7 @@ void AddPolygonPointUndoable::Undo(void)
 //
 // ModifyPolygonPointUndoable - destructor.
 //
-ModifyPolygonPointUndoable::~ModifyPolygonPointUndoable(void)
+ModifyPolygonPointUndoable::~ModifyPolygonPointUndoable()
 {
 	m_trigger=nullptr;
 }
@@ -1144,7 +1141,7 @@ ModifyPolygonPointUndoable::ModifyPolygonPointUndoable(PolygonTrigger *pTrig, In
 //
 /// Add the trigger.
 //
-void ModifyPolygonPointUndoable::Do(void)
+void ModifyPolygonPointUndoable::Do()
 {
 	m_savPoint = *m_trigger->getPoint(m_pointIndex);
 	m_trigger->setPoint(m_point, m_pointIndex);
@@ -1153,7 +1150,7 @@ void ModifyPolygonPointUndoable::Do(void)
 //
 // Remove the trigger.
 //
-void ModifyPolygonPointUndoable::Undo(void)
+void ModifyPolygonPointUndoable::Undo()
 {
 	m_point = *m_trigger->getPoint(m_pointIndex);
 	m_trigger->setPoint(m_savPoint, m_pointIndex);
@@ -1165,7 +1162,7 @@ void ModifyPolygonPointUndoable::Undo(void)
 //
 // MovePolygonUndoable - destructor.
 //
-MovePolygonUndoable::~MovePolygonUndoable(void)
+MovePolygonUndoable::~MovePolygonUndoable()
 {
 	m_trigger=nullptr;
 }
@@ -1204,7 +1201,7 @@ void MovePolygonUndoable::SetOffset(const ICoord3D &offset)
 //
 /// Offset the trigger.
 //
-void MovePolygonUndoable::Do(void)
+void MovePolygonUndoable::Do()
 {
 	Int i;
 	for (i=0; i<m_trigger->getNumPoints(); i++) {
@@ -1219,7 +1216,7 @@ void MovePolygonUndoable::Do(void)
 //
 // Unoffset the trigger.
 //
-void MovePolygonUndoable::Undo(void)
+void MovePolygonUndoable::Undo()
 {
 	Int i;
 	for (i=0; i<m_trigger->getNumPoints(); i++) {
@@ -1238,7 +1235,7 @@ void MovePolygonUndoable::Undo(void)
 //
 // InsertPolygonPointUndoable - destructor.
 //
-InsertPolygonPointUndoable::~InsertPolygonPointUndoable(void)
+InsertPolygonPointUndoable::~InsertPolygonPointUndoable()
 {
 	m_trigger=nullptr;
 }
@@ -1256,7 +1253,7 @@ InsertPolygonPointUndoable::InsertPolygonPointUndoable(PolygonTrigger *pTrig, IC
 //
 /// Insert the point.
 //
-void InsertPolygonPointUndoable::Do(void)
+void InsertPolygonPointUndoable::Do()
 {
 	m_trigger->insertPoint(m_point, m_pointIndex);
 }
@@ -1264,7 +1261,7 @@ void InsertPolygonPointUndoable::Do(void)
 //
 // Remove the point.
 //
-void InsertPolygonPointUndoable::Undo(void)
+void InsertPolygonPointUndoable::Undo()
 {
 	m_trigger->deletePoint(m_pointIndex);
 }
@@ -1275,7 +1272,7 @@ void InsertPolygonPointUndoable::Undo(void)
 //
 // DeletePolygonPointUndoable - destructor.
 //
-DeletePolygonPointUndoable::~DeletePolygonPointUndoable(void)
+DeletePolygonPointUndoable::~DeletePolygonPointUndoable()
 {
 	m_trigger=nullptr;
 }
@@ -1293,7 +1290,7 @@ DeletePolygonPointUndoable::DeletePolygonPointUndoable(PolygonTrigger *pTrig, In
 //
 /// Delete the point.
 //
-void DeletePolygonPointUndoable::Do(void)
+void DeletePolygonPointUndoable::Do()
 {
 	m_trigger->deletePoint(m_pointIndex);
 }
@@ -1301,7 +1298,7 @@ void DeletePolygonPointUndoable::Do(void)
 //
 // Remove the point.
 //
-void DeletePolygonPointUndoable::Undo(void)
+void DeletePolygonPointUndoable::Undo()
 {
 	m_trigger->insertPoint(m_point, m_pointIndex);
 }
@@ -1312,7 +1309,7 @@ void DeletePolygonPointUndoable::Undo(void)
 //
 // DeletePolygonUndoable - destructor.
 //
-DeletePolygonUndoable::~DeletePolygonUndoable(void)
+DeletePolygonUndoable::~DeletePolygonUndoable()
 {
 	if (m_trigger && !m_isTriggerInList) {
 		DEBUG_ASSERTCRASH(m_trigger->getNext()==nullptr, ("Logic error."));
@@ -1333,7 +1330,7 @@ DeletePolygonUndoable::DeletePolygonUndoable(PolygonTrigger *pTrig):
 //
 /// Delete the point.
 //
-void DeletePolygonUndoable::Do(void)
+void DeletePolygonUndoable::Do()
 {
 	PolygonTrigger::removePolygonTrigger(m_trigger);
 	m_isTriggerInList = false;
@@ -1342,7 +1339,7 @@ void DeletePolygonUndoable::Do(void)
 //
 // Remove the point.
 //
-void DeletePolygonUndoable::Undo(void)
+void DeletePolygonUndoable::Undo()
 {
 	PolygonTrigger::addPolygonTrigger(m_trigger);
 	m_isTriggerInList = true;

@@ -12,7 +12,7 @@
 **	Exits after ~3s with `tst_bgfx_fog: PASSED`.
 */
 
-#include <Utility/CppMacros.h>
+#include <Precompiled/CppMacros.h>
 #include <SDL3/SDL.h>
 #include <cstdio>
 #include <cstdlib>

@@ -30,14 +30,12 @@
  *                                                                                             *
  *                    $Revision:: 6                                                           $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #pragma once
 
 #include "curve.h"
-#include "Vector.h"
+#include "WWLib/Vector.h"
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////
@@ -99,20 +97,12 @@ public:
 	float			Get_Current_Sharpness (Vector3 *position) const	{ *position = m_SharpnessPos; return m_Sharpness; }
 	float			Get_Last_Eval_Time () const						{ return m_LastTime; }
 
-	//
-	// Save-load support
-	//
-	virtual const PersistFactoryClass &	Get_Factory() const override;
-	virtual bool								Save(ChunkSaveClass &csave) override;
-	virtual bool								Load(ChunkLoadClass &cload) override;
-
 protected:
 
 	///////////////////////////////////////////////////////////////////////////
 	//	Protected methods
 	///////////////////////////////////////////////////////////////////////////
 	void			Update_Arc_List ();
-	void			Load_Variables (ChunkLoadClass &cload);
 
 
 	///////////////////////////////////////////////////////////////////////////
@@ -164,7 +154,6 @@ VehicleCurveClass::Set_Key (int i,const Vector3 & point)
 {
 	m_IsDirty = true;
 	Curve3DClass::Set_Key (i, point);
-	return ;
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -185,7 +174,6 @@ VehicleCurveClass::Remove_Key (int i)
 {
 	m_IsDirty = true;
 	Curve3DClass::Remove_Key (i);
-	return ;
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -196,5 +184,4 @@ VehicleCurveClass::Clear_Keys ()
 {
 	m_IsDirty = true;
 	Curve3DClass::Clear_Keys ();
-	return ;
 }

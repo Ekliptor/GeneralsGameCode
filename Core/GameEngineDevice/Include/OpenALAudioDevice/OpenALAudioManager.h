@@ -80,11 +80,11 @@ public:
 	virtual void killAudioEventImmediately(AudioHandle audioEvent) override;
 
 	// Music
-	virtual void nextMusicTrack() override;
-	virtual void prevMusicTrack() override;
+	virtual AsciiString nextMusicTrack() override;
+	virtual AsciiString prevMusicTrack() override;
 	virtual Bool isMusicPlaying() const override;
 	virtual Bool hasMusicTrackCompleted(const AsciiString& trackName, Int numberOfTimes) const override;
-	virtual AsciiString getMusicTrackName() const override;
+	AsciiString getMusicTrackName() const;
 
 	// Listener — called by AudioManager::update(). We forward immediately into
 	// the backend so positional audio reflects the current tactical camera.
@@ -106,6 +106,8 @@ public:
 	virtual UnsignedInt getNum2DSamples() const override { return 32; }
 	virtual UnsignedInt getNum3DSamples() const override { return 32; }
 	virtual UnsignedInt getNumStreams() const override { return 4; }
+	virtual UnsignedInt getNumAvailable2DSamples() const override { return static_cast<UnsignedInt>(m_sourcePool.size()); }
+	virtual UnsignedInt getNumAvailable3DSamples() const override { return static_cast<UnsignedInt>(m_sourcePool.size()); }
 
 	virtual Bool doesViolateLimit(AudioEventRTS* event) const override;
 	virtual Bool isPlayingLowerPriority(AudioEventRTS* event) const override;
@@ -146,14 +148,14 @@ protected:
 
 	struct PlayingAudio
 	{
-		ALuint         source       = 0;
-		ALuint         buffer       = 0;    // owned by m_fileCache, do NOT alDelete here
-		AudioEventRTS* event        = nullptr;
-		AudioType      type         = AT_SoundEffect;
-		AudioAffect    affect       = AudioAffect_Sound;
-		Bool           paused       = FALSE;
-		Bool           positional   = FALSE; // 3D world-anchored; update AL_POSITION every frame
-		Bool           wantsPortion = FALSE; // event has attack/decay sounds; advance on STOP
+		ALuint                            source       = 0;
+		ALuint                            buffer       = 0;    // owned by m_fileCache, do NOT alDelete here
+		RefCountPtr<DynamicAudioEventRTS> event;
+		AudioType                         type         = AT_SoundEffect;
+		AudioAffect                       affect       = AudioAffect_Sound;
+		Bool                              paused       = FALSE;
+		Bool                              positional   = FALSE; // 3D world-anchored; update AL_POSITION every frame
+		Bool                              wantsPortion = FALSE; // event has attack/decay sounds; advance on STOP
 	};
 
 	// Called from update(); separate helpers mirror MilesAudioManager.
@@ -164,9 +166,9 @@ protected:
 	ALuint acquireSource();
 	void   releaseSource(ALuint source);
 
-	// Start playback for a freshly received AR_Play request. Takes ownership of
-	// the AudioEventRTS* (will releaseAudioEventRTS when playback finishes).
-	void playAudioEvent(AudioEventRTS* event);
+	// Start playback for a freshly received AR_Play request. Shares ownership of
+	// the DynamicAudioEventRTS via RefCountPtr.
+	void playAudioEvent(RefCountPtr<DynamicAudioEventRTS> event);
 
 	// AR_Stop / AR_Pause dispatch by handle.
 	void stopAudioByHandle(AudioHandle handle, Bool immediate);

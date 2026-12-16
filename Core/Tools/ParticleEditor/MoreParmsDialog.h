@@ -35,7 +35,6 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////
 #include "Resource.h"
-#include "Lib/BaseType.h"
 
 // DEFINES ////////////////////////////////////////////////////////////////////
 // TYPE DEFINES ///////////////////////////////////////////////////////////////
@@ -46,9 +45,9 @@ class MoreParmsDialog : public CDialog
 	public:
 		enum { IDD = IDD_PSEd_EditMoreParms };
 		MoreParmsDialog(UINT nIDTemplate = MoreParmsDialog::IDD, CWnd* pParentWnd = nullptr);
-		virtual ~MoreParmsDialog();
+		virtual ~MoreParmsDialog() override;
 
-		void InitPanel( void );
+		void InitPanel();
 
 		// if true, updates the UI from the Particle System.
 		// if false, updates the Particle System from the UI

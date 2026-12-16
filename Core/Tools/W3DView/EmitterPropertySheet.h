@@ -61,12 +61,12 @@ public:
 	// ClassWizard generated virtual function overrides
 	//{{AFX_VIRTUAL(EmitterPropertySheetClass)
 	protected:
-	virtual LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam);
+	virtual LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override;
 	//}}AFX_VIRTUAL
 
 // Implementation
 public:
-	virtual ~EmitterPropertySheetClass();
+	virtual ~EmitterPropertySheetClass() override;
 
 	// Generated message map functions
 protected:
@@ -89,11 +89,11 @@ protected:
 		//
 		//	Protected methods
 		//
-		void							Initialize (void);
-		ParticleEmitterClass *	Create_Emitter (void);
-		void							Update_Emitter (void);
-		void							Add_Emitter_To_Viewer (void);
-		void							Create_New_Emitter (void);
+		void							Initialize ();
+		ParticleEmitterClass *	Create_Emitter ();
+		void							Update_Emitter ();
+		void							Add_Emitter_To_Viewer ();
+		void							Create_New_Emitter ();
 
 	private:
 

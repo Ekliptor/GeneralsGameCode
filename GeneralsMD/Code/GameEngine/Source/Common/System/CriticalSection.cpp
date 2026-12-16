@@ -31,5 +31,4 @@ CriticalSection *TheAsciiStringCriticalSection = nullptr;
 CriticalSection *TheUnicodeStringCriticalSection = nullptr;
 CriticalSection *TheDmaCriticalSection = nullptr;
 CriticalSection *TheMemoryPoolCriticalSection = nullptr;
-CriticalSection *TheDebugLogCriticalSection = nullptr;
 

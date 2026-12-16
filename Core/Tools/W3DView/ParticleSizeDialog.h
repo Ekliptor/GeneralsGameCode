@@ -41,8 +41,8 @@ public:
 	// ClassWizard generated virtual function overrides
 	//{{AFX_VIRTUAL(ParticleSizeDialogClass)
 	protected:
-	virtual void DoDataExchange(CDataExchange* pDX);    // DDX/DDV support
-	virtual BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult);
+	virtual void DoDataExchange(CDataExchange* pDX) override;    // DDX/DDV support
+	virtual BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult) override;
 	//}}AFX_VIRTUAL
 
 // Implementation
@@ -50,8 +50,8 @@ protected:
 
 	// Generated message map functions
 	//{{AFX_MSG(ParticleSizeDialogClass)
-	virtual BOOL OnInitDialog();
-	virtual void OnOK();
+	virtual BOOL OnInitDialog() override;
+	virtual void OnOK() override;
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()
 
@@ -60,7 +60,7 @@ protected:
 		/////////////////////////////////////////////////////////////
 		//	Public methods
 		/////////////////////////////////////////////////////////////
-		float					Get_Size (void) const { return m_Size; }
+		float					Get_Size () const { return m_Size; }
 
 	private:
 

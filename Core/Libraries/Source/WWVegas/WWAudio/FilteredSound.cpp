@@ -30,25 +30,13 @@
  *                                                                                             *
  *                    $Revision:: 4                                                           $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 
 #include "FilteredSound.h"
 #include "WWAudio.h"
 #include "SoundScene.h"
-#include "SoundChunkIDs.h"
-#include "persistfactory.h"
 #include "soundhandle.h"
-
-
-//////////////////////////////////////////////////////////////////////////////////
-//
-//	Static factories
-//
-//////////////////////////////////////////////////////////////////////////////////
-SimplePersistFactoryClass<FilteredSoundClass, CHUNKID_FILTERED_SOUND> _FilteredSoundPersistFactory;
 
 
 /////////////////////////////////////////////////////////////////////////////////
@@ -59,7 +47,6 @@ SimplePersistFactoryClass<FilteredSoundClass, CHUNKID_FILTERED_SOUND> _FilteredS
 FilteredSoundClass::FilteredSoundClass ()
 	:	m_hFilter ((HPROVIDER)INVALID_MILES_HANDLE)
 {
-	return ;
 }
 
 
@@ -73,7 +60,6 @@ FilteredSoundClass::FilteredSoundClass (const FilteredSoundClass &src)
 		SoundPseudo3DClass (src)
 {
 	(*this) = src;
-	return ;
 }
 
 
@@ -84,7 +70,6 @@ FilteredSoundClass::FilteredSoundClass (const FilteredSoundClass &src)
 /////////////////////////////////////////////////////////////////////////////////
 FilteredSoundClass::~FilteredSoundClass ()
 {
-	return ;
 }
 
 
@@ -140,7 +125,6 @@ FilteredSoundClass::Initialize_Miles_Handle ()
 	}
 
 	Update_Volume ();
-	return ;
 }
 
 
@@ -166,19 +150,5 @@ FilteredSoundClass::Update_Volume ()
 			Update_Pseudo_Volume (distance);
 		}
 	}
-
-	return ;
-}
-
-
-/////////////////////////////////////////////////////////////////////////////////
-//
-//	Get_Factory
-//
-/////////////////////////////////////////////////////////////////////////////////
-const PersistFactoryClass &
-FilteredSoundClass::Get_Factory () const
-{
-	return _FilteredSoundPersistFactory;
 }
 

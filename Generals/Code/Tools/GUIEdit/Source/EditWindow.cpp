@@ -61,6 +61,8 @@
 #include "WW3D2/ww3d.h"
 #include "WW3D2/render2d.h"
 
+#include <Utility/algorithm_adapter.h>
+
 // DEFINES ////////////////////////////////////////////////////////////////////
 
 // PRIVATE TYPES //////////////////////////////////////////////////////////////
@@ -310,7 +312,7 @@ LRESULT CALLBACK EditWindow::editProc( HWND hWnd, UINT message,
 // EditWindow::registerEditWindowClass ========================================
 /** Register a class with the windows OS for an edit window */
 //=============================================================================
-void EditWindow::registerEditWindowClass( void )
+void EditWindow::registerEditWindowClass()
 {
 	WNDCLASSEX wcex;
 	ATOM atom;
@@ -345,7 +347,7 @@ void EditWindow::registerEditWindowClass( void )
 // EditWindow::EditWindow =====================================================
 /** */
 //=============================================================================
-EditWindow::EditWindow( void )
+EditWindow::EditWindow()
 {
 
 	m_pulse = 0;
@@ -396,7 +398,7 @@ EditWindow::EditWindow( void )
 // EditWindow::~EditWindow ====================================================
 /** */
 //=============================================================================
-EditWindow::~EditWindow( void )
+EditWindow::~EditWindow()
 {
 
 	// call the shutdown
@@ -490,7 +492,7 @@ void EditWindow::init( UnsignedInt clientWidth, UnsignedInt clientHeight )
 // EditWindow::shutdown =======================================================
 /** Shutdown edit window */
 //=============================================================================
-void EditWindow::shutdown( void )
+void EditWindow::shutdown()
 {
 
 	// delete 2d renderer
@@ -524,7 +526,7 @@ void EditWindow::shutdown( void )
 // EditWindow::updatePulse ====================================================
 /** Update pulse from timer message */
 //=============================================================================
-void EditWindow::updatePulse( void )
+void EditWindow::updatePulse()
 {
 	static Bool dir = 1;
 	static Int stepSize = 4;
@@ -1199,7 +1201,7 @@ void EditWindow::drawHiddenOutlines( GameWindow *windowList, Color c )
 /** Draw any visual feedback to the user about selection boxes or windows
 	* that are selected, draggin windows etc */
 //=============================================================================
-void EditWindow::drawUIFeedback( void )
+void EditWindow::drawUIFeedback()
 {
 	WindowSelectionEntry *select;
 	Int color = m_pulse * 2;
@@ -1398,7 +1400,7 @@ void EditWindow::drawUIFeedback( void )
 // EditWindow::drawGrid =======================================================
 /** Draw the grid */
 //=============================================================================
-void EditWindow::drawGrid( void )
+void EditWindow::drawGrid()
 {
 //	HDC hdc = GetDC( getWindowHandle() );
 	Int res = TheEditor->getGridResolution();
@@ -1454,26 +1456,27 @@ void EditWindow::drawGrid( void )
 // EditWindow::draw ===========================================================
 /** Draw the edit window */
 //=============================================================================
-void EditWindow::draw( void )
+void EditWindow::draw()
 {
 	// allow W3D to update its internals
 	WW3D::Update_Logic_Frame_Time(TheFramePacer->getLogicTimeStepMilliseconds());
 	WW3D::Sync(WW3D::Get_Fractional_Sync_Milliseconds() >= WWSyncMilliseconds);
 
 	// start render block
-	WW3D::Begin_Render( true, true, Vector3( m_backgroundColor.red,
-																					 m_backgroundColor.green,
-																					 m_backgroundColor.blue ) );
+	if( WW3D::Begin_Render( true, true, Vector3( m_backgroundColor.red,
+																							 m_backgroundColor.green,
+																							 m_backgroundColor.blue ) ) == WW3D_ERROR_OK )
+	{
+		// draw the windows
+		TheWindowManager->winRepaint();
 
-	// draw the windows
-	TheWindowManager->winRepaint();
+		// draw selected drag box and any window selection boxes
+		if( TheEditor->getMode() != MODE_TEST_RUN )
+			drawUIFeedback();
 
-	// draw selected drag box and any window selection boxes
-	if( TheEditor->getMode() != MODE_TEST_RUN )
-		drawUIFeedback();
-
-	// render is all done!
-	WW3D::End_Render();
+		// render is all done!
+		WW3D::End_Render();
+	}
 
 	TheFramePacer->update();
 }
@@ -1632,7 +1635,8 @@ void EditWindow::drawImage( const Image *image,
 	RectClass uv_rect(uv->lo.x,uv->lo.y,uv->hi.x,uv->hi.y);
 
 	if (m_isClippedEnabled)
-	{	//need to clip this quad to clip rectangle
+	{
+		//need to clip this quad to clip rectangle
 
 		//
 		//	Check for completely clipped
@@ -1647,10 +1651,10 @@ void EditWindow::drawImage( const Image *image,
 			//	Clip the polygons to the specified area
 			//
 			RectClass clipped_rect;
-			clipped_rect.Left		= __max (screen_rect.Left, m_clipRegion.lo.x);
-			clipped_rect.Right	= __min (screen_rect.Right, m_clipRegion.hi.x);
-			clipped_rect.Top		= __max (screen_rect.Top, m_clipRegion.lo.y);
-			clipped_rect.Bottom	= __min (screen_rect.Bottom, m_clipRegion.hi.y);
+			clipped_rect.Left		= std::max<float> (m_clipRegion.lo.x, screen_rect.Left);
+			clipped_rect.Right	= std::min<float> (m_clipRegion.hi.x, screen_rect.Right);
+			clipped_rect.Top		= std::max<float> (m_clipRegion.lo.y, screen_rect.Top);
+			clipped_rect.Bottom	= std::min<float> (m_clipRegion.hi.y, screen_rect.Bottom);
 
 			//
 			//	Clip the texture to the specified area
@@ -1712,7 +1716,7 @@ void EditWindow::drawImage( const Image *image,
 // EditWindow::getBackgroundColor =============================================
 /** Get the background color for the edit window */
 //=============================================================================
-RGBColorReal EditWindow::getBackgroundColor( void )
+RGBColorReal EditWindow::getBackgroundColor()
 {
 
 	return m_backgroundColor;

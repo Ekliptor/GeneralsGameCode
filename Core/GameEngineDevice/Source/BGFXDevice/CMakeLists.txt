@@ -15,17 +15,18 @@ add_library(corei_bgfx STATIC
 )
 
 if(APPLE)
-    target_sources(corei_bgfx PRIVATE
+    # Build the Objective-C++ Cocoa/QuartzCore helper in its own target without
+    # force-included engine precompiled headers (which define Byte, unichar,
+    # WideChar, and BitSet colliding with macOS Foundation/Carbon headers).
+    add_library(core_bgfx_macos_layer STATIC
         Common/BgfxMacOSLayer.mm
         ${CMAKE_SOURCE_DIR}/Core/GameEngineDevice/Include/BGFXDevice/Common/BgfxMacOSLayer.h
     )
-    # Make sure Cocoa + QuartzCore are linked so the .mm's NSWindow /
-    # CAMetalLayer symbols resolve even though bgfx already pulls
-    # QuartzCore itself — the lint-free belt-and-braces.
-    target_link_libraries(corei_bgfx PUBLIC
+    target_link_libraries(core_bgfx_macos_layer PUBLIC
         "-framework Cocoa"
         "-framework QuartzCore"
     )
+    target_link_libraries(corei_bgfx PUBLIC core_bgfx_macos_layer)
 endif()
 
 target_include_directories(corei_bgfx PUBLIC

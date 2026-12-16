@@ -435,7 +435,7 @@ void PlayerListDlg::OnSelchangePlayers()
 	updateTheUI();
 }
 
-void PlayerListDlg::updateTheUI(void)
+void PlayerListDlg::updateTheUI()
 {
 	char buffer[1024];
 
@@ -845,7 +845,7 @@ void PlayerListDlg::OnChangePlayerdisplayname()
 }
 
 static void addSide(SidesList *sides, AsciiString faction,
-										AsciiString playerName, const wchar_t *playerUName)
+										AsciiString playerName, const WideChar *playerUName)
 {
 	if (!sides->findSideInfo(playerName)) {
 

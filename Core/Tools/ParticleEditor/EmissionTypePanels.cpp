@@ -45,7 +45,7 @@ EmissionPanelPoint::EmissionPanelPoint(UINT nIDTemplate, CWnd* pParentWnd) : ISw
 
 }
 
-void EmissionPanelPoint::InitPanel( void )
+void EmissionPanelPoint::InitPanel()
 {
 
 }
@@ -78,7 +78,7 @@ EmissionPanelLine::EmissionPanelLine(UINT nIDTemplate, CWnd* pParentWnd) : ISwap
 
 }
 
-void EmissionPanelLine::InitPanel( void )
+void EmissionPanelLine::InitPanel()
 {
 
 }
@@ -91,7 +91,8 @@ void EmissionPanelLine::performUpdate( IN Bool toUI )
 		return;
 	}
 
-	{ // update line parameters
+	{
+		// update line parameters
 		Real linePoint;
 		CWnd *pWnd;
 
@@ -215,7 +216,7 @@ EmissionPanelBox::EmissionPanelBox(UINT nIDTemplate, CWnd* pParentWnd) : ISwapab
 
 }
 
-void EmissionPanelBox::InitPanel( void )
+void EmissionPanelBox::InitPanel()
 {
 
 }
@@ -228,7 +229,8 @@ void EmissionPanelBox::performUpdate( IN Bool toUI )
 		return;
 	}
 
-	{ // update half size of box
+	{
+		// update half size of box
 		Real halfSize;
 		CWnd *pWnd;
 
@@ -302,7 +304,7 @@ EmissionPanelSphere::EmissionPanelSphere(UINT nIDTemplate, CWnd* pParentWnd) : I
 
 }
 
-void EmissionPanelSphere::InitPanel( void )
+void EmissionPanelSphere::InitPanel()
 {
 
 }
@@ -316,7 +318,8 @@ void EmissionPanelSphere::performUpdate( IN Bool toUI )
 		return;
 	}
 
-	{ // update sphere radius
+	{
+		// update sphere radius
 		Real radius;
 		CWnd *pWnd;
 
@@ -359,7 +362,7 @@ EmissionPanelCylinder::EmissionPanelCylinder(UINT nIDTemplate, CWnd* pParentWnd)
 
 }
 
-void EmissionPanelCylinder::InitPanel( void )
+void EmissionPanelCylinder::InitPanel()
 {
 
 }
@@ -372,7 +375,8 @@ void EmissionPanelCylinder::performUpdate( IN Bool toUI )
 		return;
 	}
 
-	{ // update cylinder parameters
+	{
+		// update cylinder parameters
 		CWnd *pWnd;
 
 		// first the Radius

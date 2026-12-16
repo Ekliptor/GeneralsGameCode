@@ -36,6 +36,8 @@
 #include "Common/file.h"
 #include "Common/FileSystem.h"
 
+#include <Utility/algorithm_adapter.h>
+
 // If verbose, lots of debug logging.
 #define not_VERBOSE
 
@@ -580,7 +582,7 @@ void DataChunkTableOfContents::read( ChunkInputStream &s)
 	m_headerOpened = count > 0 && !s.eof();
 
 	// adjust next ID so no ID's are reused
-	this->m_nextID = max( this->m_nextID, maxID+1 );
+	this->m_nextID = std::max( maxID+1, this->m_nextID );
 }
 
 //----------------------------------------------------------------------
@@ -650,7 +652,8 @@ Bool DataChunkInput::parse( void *userData )
 
 	while( atEndOfFile() == false )
 	{
-		if (m_chunkStack) { // If we are parsing chunks in a chunk, check current length.
+		if (m_chunkStack) {
+			// If we are parsing chunks in a chunk, check current length.
 			if (m_chunkStack->dataLeft < CHUNK_HEADER_BYTES) {
 				DEBUG_ASSERTCRASH( m_chunkStack->dataLeft==0, ("Unexpected extra data in chunk."));
 				break;
@@ -658,7 +661,8 @@ Bool DataChunkInput::parse( void *userData )
 		}
 		// open the chunk
 		label = openDataChunk( &ver );
-		if (atEndOfFile()) { // FILE * returns eof after you read past end of file, so check.
+		if (atEndOfFile()) {
+			// FILE * returns eof after you read past end of file, so check.
 			break;
 		}
 

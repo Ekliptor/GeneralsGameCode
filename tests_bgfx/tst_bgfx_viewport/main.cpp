@@ -15,7 +15,7 @@
 **	Exits `tst_bgfx_viewport: PASSED` on success.
 */
 
-#include <Utility/CppMacros.h>
+#include <Precompiled/CppMacros.h>
 #include <SDL3/SDL.h>
 #include <cstdio>
 #include <cstdlib>

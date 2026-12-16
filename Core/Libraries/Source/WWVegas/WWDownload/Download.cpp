@@ -19,7 +19,10 @@
 // Download.cpp : Implementation of CDownload
 #include "DownloadDebug.h"
 #include "Download.h"
-#include "stringex.h"
+#include "Utility/stringex.h"
+#ifdef _WIN32
+#include <mmsystem.h>
+#endif
 #include <assert.h>
 #include <stdlib.h>
 #include <sys/stat.h>

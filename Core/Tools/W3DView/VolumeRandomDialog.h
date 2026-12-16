@@ -51,8 +51,8 @@ public:
 	// ClassWizard generated virtual function overrides
 	//{{AFX_VIRTUAL(VolumeRandomDialogClass)
 	protected:
-	virtual void DoDataExchange(CDataExchange* pDX);    // DDX/DDV support
-	virtual BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult);
+	virtual void DoDataExchange(CDataExchange* pDX) override;    // DDX/DDV support
+	virtual BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult) override;
 	//}}AFX_VIRTUAL
 
 // Implementation
@@ -60,8 +60,8 @@ protected:
 
 	// Generated message map functions
 	//{{AFX_MSG(VolumeRandomDialogClass)
-	virtual void OnOK();
-	virtual BOOL OnInitDialog();
+	virtual void OnOK() override;
+	virtual BOOL OnInitDialog() override;
 	afx_msg void OnBoxRadio();
 	afx_msg void OnCylinderRadio();
 	afx_msg void OnSphereRadio();
@@ -73,14 +73,14 @@ protected:
 		//////////////////////////////////////////////////////////////////////////////
 		//	Public methods
 		//////////////////////////////////////////////////////////////////////////////
-		Vector3Randomizer *	Get_Randomizer (void) const { return m_Randomizer; }
+		Vector3Randomizer *	Get_Randomizer () const { return m_Randomizer; }
 
 	protected:
 
 		//////////////////////////////////////////////////////////////////////////////
 		//	Protected methods
 		//////////////////////////////////////////////////////////////////////////////
-		void						Update_Enable_State (void);
+		void						Update_Enable_State ();
 
 	private:
 

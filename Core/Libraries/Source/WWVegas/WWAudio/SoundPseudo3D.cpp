@@ -30,8 +30,6 @@
  *                                                                                             *
  *                    $Revision:: 8                                                           $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 
@@ -39,15 +37,9 @@
 #include "WWAudio.h"
 #include "SoundScene.h"
 #include "Utils.h"
-#include "SoundChunkIDs.h"
-#include "persistfactory.h"
 #include "soundhandle.h"
 
-
-//////////////////////////////////////////////////////////////////////////////////
-//	Static factories
-//////////////////////////////////////////////////////////////////////////////////
-SimplePersistFactoryClass<SoundPseudo3DClass, CHUNKID_PSEUDO_SOUND3D> _PseudoSound3DPersistFactory;
+#include <Utility/algorithm_adapter.h>
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -57,7 +49,6 @@ SimplePersistFactoryClass<SoundPseudo3DClass, CHUNKID_PSEUDO_SOUND3D> _PseudoSou
 ////////////////////////////////////////////////////////////////////////////////////////////////
 SoundPseudo3DClass::SoundPseudo3DClass ()
 {
-	return ;
 }
 
 
@@ -70,7 +61,6 @@ SoundPseudo3DClass::SoundPseudo3DClass (const SoundPseudo3DClass &src)
 	:	Sound3DClass (src)
 {
 	(*this) = src;
-	return ;
 }
 
 
@@ -82,7 +72,6 @@ SoundPseudo3DClass::SoundPseudo3DClass (const SoundPseudo3DClass &src)
 SoundPseudo3DClass::~SoundPseudo3DClass ()
 {
 	Free_Miles_Handle ();
-	return ;
 }
 
 
@@ -109,7 +98,6 @@ void
 SoundPseudo3DClass::Set_Miles_Handle (MILES_HANDLE handle)
 {
 	AudibleSoundClass::Set_Miles_Handle (handle);
-	return ;
 }
 
 
@@ -123,7 +111,6 @@ SoundPseudo3DClass::Initialize_Miles_Handle ()
 {
 	AudibleSoundClass::Initialize_Miles_Handle ();
 	Update_Pseudo_Volume ();
-	return ;
 }
 
 
@@ -151,8 +138,8 @@ SoundPseudo3DClass::Update_Pseudo_Volume (float distance)
 		float volume = 1.0F;
 		if (distance > min_distance) {
 			volume = 1.0F - ((distance - min_distance) / delta);
-			volume = min (volume, 1.0F);
-			volume = max (volume, 0.0F);
+			volume = std::min (1.0F, volume);
+			volume = std::max (0.0F, volume);
 		}
 
 		// Multiply the 'max' volume with the calculated volume
@@ -163,8 +150,6 @@ SoundPseudo3DClass::Update_Pseudo_Volume (float distance)
 		//
 		m_SoundHandle->Set_Sample_Volume (int(volume * 127.0F));
 	}
-
-	return ;
 }
 
 
@@ -192,8 +177,6 @@ SoundPseudo3DClass::Update_Pseudo_Volume ()
 		//
 		Update_Pseudo_Volume (distance);
 	}
-
-	return ;
 }
 
 
@@ -231,8 +214,6 @@ SoundPseudo3DClass::Update_Pseudo_Pan ()
 		//
 		m_SoundHandle->Set_Sample_Pan (S32(pan * 127.0F));
 	}
-
-	return ;
 }
 
 
@@ -245,7 +226,6 @@ void
 SoundPseudo3DClass::Allocate_Miles_Handle ()
 {
 	AudibleSoundClass::Allocate_Miles_Handle ();
-	return ;
 }
 
 
@@ -258,7 +238,6 @@ void
 SoundPseudo3DClass::Free_Miles_Handle ()
 {
 	AudibleSoundClass::Free_Miles_Handle ();
-	return ;
 }
 
 
@@ -279,16 +258,4 @@ SoundPseudo3DClass::On_Frame_Update (unsigned int milliseconds)
 
 	// Allow the base Sound3DClass to process this call
 	return Sound3DClass::On_Frame_Update (milliseconds);
-}
-
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-//
-//	Get_Factory
-//
-////////////////////////////////////////////////////////////////////////////////////////////////
-const PersistFactoryClass &
-SoundPseudo3DClass::Get_Factory () const
-{
-	return _PseudoSound3DPersistFactory;
 }

@@ -54,7 +54,7 @@ void TerrainModal::DoDataExchange(CDataExchange* pDX)
 }
 
 
-void TerrainModal::updateLabel(void)
+void TerrainModal::updateLabel()
 {
 	CWorldBuilderDoc *pDoc = CWorldBuilderDoc::GetActiveDoc();
 	if (!pDoc) return;
@@ -68,7 +68,7 @@ void TerrainModal::updateLabel(void)
 	}
 	const char *leaf = tName;
 	while (*tName) {
-		if ((tName[0] == '\\' || tName[0] == '/')&& tName[1]) {
+		if (isPathSeparator(tName[0]) && tName[1]) {
 			leaf = tName+1;
 		}
 		tName++;
@@ -188,8 +188,9 @@ void TerrainModal::addTerrain(char *pPath, Int terrainNdx, HTREEITEM parent)
 			if (pPath[i] == 0) {
 				return;
 			}
-			if (pPath[i] == '\\' || pPath[i] == '/') {
-				if (i>0 && (i>1 || buffer[0]!='.') ) { // skip the "." directory.
+			if (isPathSeparator(pPath[i])) {
+				if (i>0 && (i>1 || buffer[0]!='.') ) {
+					// skip the "." directory.
 					buffer[i] = 0;
 					parent = findOrAdd(parent, buffer);
 				}
@@ -221,7 +222,7 @@ void TerrainModal::addTerrain(char *pPath, Int terrainNdx, HTREEITEM parent)
 }
 
 //* Create the tree view of textures from the textures in pMap. */
-void TerrainModal::updateTextures(void)
+void TerrainModal::updateTextures()
 {
 	m_terrainTreeView.DeleteAllItems();
 	Int i;

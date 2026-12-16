@@ -60,6 +60,8 @@
 
 #include "WWDownload/Registry.h"
 
+#include <Utility/algorithm_adapter.h>
+
 
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
 // window ids ------------------------------------------------------------------------------
@@ -308,8 +310,8 @@ void BattleHonorTooltip(GameWindow *window,
 		return;
 	}
 
-	Int battleHonor = (Int)(uintptr_t)GadgetListBoxGetItemData( window, row, col );
-	Int extraValue = (Int)(uintptr_t)GadgetListBoxGetItemData( window, row - 1, col );
+	Int battleHonor = (Int)(intptr_t)GadgetListBoxGetItemData( window, row, col );
+	Int extraValue = (Int)(intptr_t)GadgetListBoxGetItemData( window, row - 1, col );
 	if (battleHonor == 0)
 	{
 		//DEBUG_CRASH(("No Battle Honor in listbox row %d, col %d!", row, col));
@@ -501,7 +503,7 @@ void InsertBattleHonor(GameWindow *list, const Image *image, Bool enabled, Int i
 	{
 		column = 0;
 		row = row + 1 + rowsToSkip;
-		rowsToSkip = max(rowsToSkip-1, 0);
+		rowsToSkip = std::max(0, rowsToSkip-1);
 	}
 }
 
@@ -789,7 +791,7 @@ Int CalculateRank( const PSPlayerStats& stats )
 		rankPoints += 1 * TheRankPointValues->m_completedSoloCampaigns;
 	}
 
-	rankPoints = max(0, rankPoints); // clip off negative values, since discons can push us below 0.
+	rankPoints = std::max(rankPoints, 0); // clip off negative values, since discons can push us below 0.
 
 	return rankPoints;
 
@@ -918,7 +920,7 @@ void PopulatePlayerInfoWindows( AsciiString parentWindowName )
 	win = findWindow(nullptr, parentWindowName, "StaticTextStreakValue");
 	if(win)
 	{
-		Int streak = max(stats.lossesInARow, stats.winsInARow);
+		Int streak = std::max(stats.winsInARow, stats.lossesInARow);
 		uStr.format(L"%d", streak);
 		GadgetStaticTextSetText(win, uStr);
 	}
@@ -1018,7 +1020,8 @@ void PopulatePlayerInfoWindows( AsciiString parentWindowName )
 	//calculate favorite side and rank overlay image
 	UnicodeString rankStr; //, sideStr, sideRankStr;
 	const PlayerTemplate* pPlayerTemplate = nullptr;  //nullptr == newbie
-	{	//search all stats for side favorite side (highest numGames)
+	{
+		//search all stats for side favorite side (highest numGames)
 		Int mostGames = 0;
 		Int favorite = 0;
 		for(it =stats.games.begin(); it != stats.games.end(); ++it)
@@ -1325,7 +1328,8 @@ void GameSpyPlayerInfoOverlayInit( WindowLayout *layout, void *userData )
 	OSVERSIONINFO	osvi;
 	osvi.dwOSVersionInfoSize=sizeof(OSVERSIONINFO);
 	if (GetVersionEx(&osvi))
-	{	//check if we're running Win9x variant since they may need different fonts
+	{
+		//check if we're running Win9x variant since they may need different fonts
 		if (osvi.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS)
 		{
 			if (checkBoxAsianFont)

@@ -86,7 +86,8 @@ RegistryClass::RegistryClass( const char * sub_key, bool create ) :
 RegistryClass::~RegistryClass()
 {
 	if ( IsValid ) {
-		if (::RegCloseKey( (HKEY)Key ) != ERROR_SUCCESS) {		// Close the reg key
+		if (::RegCloseKey( (HKEY)Key ) != ERROR_SUCCESS) {
+			// Close the reg key
 		}
 		IsValid = false;
 	}
@@ -169,7 +170,6 @@ void RegistryClass::Get_Bin( const char * name, void *buffer, int buffer_size )
 
 	unsigned long size = buffer_size;
 	::RegQueryValueEx( (HKEY)Key, name, nullptr, nullptr, (LPBYTE)buffer, &size );
-	return ;
 }
 
 void	RegistryClass::Set_Bin( const char * name, const void *buffer, int buffer_size )
@@ -182,7 +182,6 @@ void	RegistryClass::Set_Bin( const char * name, const void *buffer, int buffer_s
 		return;
 	}
 	::RegSetValueEx( (HKEY)Key, name, 0, REG_BINARY, (LPBYTE)buffer, buffer_size );
-	return ;
 }
 
 void	RegistryClass::Get_String( const char * name, StringClass &string, const char *default_string )
@@ -204,8 +203,6 @@ void	RegistryClass::Get_String( const char * name, StringClass &string, const ch
 		::RegQueryValueEx ((HKEY)Key, name, nullptr, &type,
 			(LPBYTE)string.Get_Buffer (data_size), &data_size);
 	}
-
-	return ;
 }
 
 
@@ -260,8 +257,6 @@ void	RegistryClass::Get_Value_List( DynamicVectorClass<StringClass> &list )
 		//
 		list.Add( value_name );
 	}
-
-	return ;
 }
 
 void	RegistryClass::Delete_Value( const char * name)
@@ -270,7 +265,6 @@ void	RegistryClass::Delete_Value( const char * name)
 		return;
 	}
 	::RegDeleteValue( (HKEY)Key, name );
-	return ;
 }
 
 void	RegistryClass::Deleta_All_Values()
@@ -290,8 +284,6 @@ void	RegistryClass::Deleta_All_Values()
 	for (int index = 0; index < value_list.Count (); index ++) {
 		Delete_Value( value_list[index] );
 	}
-
-	return ;
 }
 
 
@@ -314,8 +306,6 @@ void	RegistryClass::Get_String( const WCHAR * name, WideStringClass &string, con
 		::RegQueryValueExW ((HKEY)Key, name, nullptr, &type,
 			(LPBYTE)string.Get_Buffer ((data_size / 2) + 1), &data_size);
 	}
-
-	return ;
 }
 
 
@@ -336,7 +326,6 @@ void	RegistryClass::Set_String( const WCHAR * name, const WCHAR *value )
 		return;
 	}
 	::RegSetValueExW ( (HKEY)Key, name, 0, REG_SZ, (LPBYTE)value, size );
-	return ;
 }
 
 
@@ -347,22 +336,6 @@ void	RegistryClass::Set_String( const WCHAR * name, const WCHAR *value )
 
 
 
-/***********************************************************************************************
- * RegistryClass::Save_Registry_Values -- Save values in a key to an .ini file                 *
- *                                                                                             *
- *                                                                                             *
- *                                                                                             *
- * INPUT:    Handle to key                                                                     *
- *           Path to key                                                                       *
- *           INI                                                                               *
- *                                                                                             *
- * OUTPUT:   Nothing                                                                           *
- *                                                                                             *
- * WARNINGS: None                                                                              *
- *                                                                                             *
- * HISTORY:                                                                                    *
- *   11/21/2001 3:32PM ST : Created                                                            *
- *=============================================================================================*/
 void RegistryClass::Save_Registry_Values(HKEY key, char *path, INIClass *ini)
 {
 	int index = 0;
@@ -424,21 +397,6 @@ void RegistryClass::Save_Registry_Values(HKEY key, char *path, INIClass *ini)
 
 
 
-/***********************************************************************************************
- * RegistryClass::Save_Registry_Tree -- Save out a whole chunk or registry as an .INI          *
- *                                                                                             *
- *                                                                                             *
- *                                                                                             *
- * INPUT:    Registry path                                                                     *
- *           INI to write to                                                                   *
- *                                                                                             *
- * OUTPUT:   Nothing                                                                           *
- *                                                                                             *
- * WARNINGS: None                                                                              *
- *                                                                                             *
- * HISTORY:                                                                                    *
- *   11/21/2001 3:33PM ST : Created                                                            *
- *=============================================================================================*/
 void RegistryClass::Save_Registry_Tree(char *path, INIClass *ini)
 {
 	HKEY base_key;
@@ -504,21 +462,6 @@ void RegistryClass::Save_Registry_Tree(char *path, INIClass *ini)
 
 
 
-/***********************************************************************************************
- * RegistryClass::Save_Registry -- Save a chunk of registry to an .ini file.                   *
- *                                                                                             *
- *                                                                                             *
- *                                                                                             *
- * INPUT:    File name                                                                         *
- *           Registry path                                                                     *
- *                                                                                             *
- * OUTPUT:   Nothing                                                                           *
- *                                                                                             *
- * WARNINGS: None                                                                              *
- *                                                                                             *
- * HISTORY:                                                                                    *
- *   11/21/2001 3:36PM ST : Created                                                            *
- *=============================================================================================*/
 void RegistryClass::Save_Registry(const char *filename, char *path)
 {
 	RawFileClass file(filename);
@@ -529,20 +472,6 @@ void RegistryClass::Save_Registry(const char *filename, char *path)
 
 
 
-/***********************************************************************************************
- * RegistryClass::Load_Registry -- Load a chunk of registry from an .INI file                  *
- *                                                                                             *
- *                                                                                             *
- *                                                                                             *
- * INPUT:    Nothing                                                                           *
- *                                                                                             *
- * OUTPUT:   Nothing                                                                           *
- *                                                                                             *
- * WARNINGS: None                                                                              *
- *                                                                                             *
- * HISTORY:                                                                                    *
- *   11/21/2001 3:35PM ST : Created                                                            *
- *=============================================================================================*/
 void RegistryClass::Load_Registry(const char *filename, char *old_path, char *new_path)
 {
 	if (!IsLocked) {
@@ -611,20 +540,6 @@ void RegistryClass::Load_Registry(const char *filename, char *old_path, char *ne
 
 
 
-/***********************************************************************************************
- * RegistryClass::Delete_Registry_Values -- Delete all values under the given key              *
- *                                                                                             *
- *                                                                                             *
- *                                                                                             *
- * INPUT:    Key handle                                                                        *
- *                                                                                             *
- * OUTPUT:   Nothing                                                                           *
- *                                                                                             *
- * WARNINGS: None                                                                              *
- *                                                                                             *
- * HISTORY:                                                                                    *
- *   11/21/2001 3:37PM ST : Created                                                            *
- *=============================================================================================*/
 void RegistryClass::Delete_Registry_Values(HKEY key)
 {
 	int index = 0;
@@ -648,20 +563,8 @@ void RegistryClass::Delete_Registry_Values(HKEY key)
 
 
 
-/***********************************************************************************************
- * RegistryClass::Delete_Registry_Tree -- Delete all values and sub keys of a registry key     *
- *                                                                                             *
- *                                                                                             *
- *                                                                                             *
- * INPUT:    Registry path to delete                                                           *
- *                                                                                             *
- * OUTPUT:   Nothing                                                                           *
- *                                                                                             *
- * WARNINGS: !!!!! DANGER DANGER !!!!!                                                         *
- *                                                                                             *
- * HISTORY:                                                                                    *
- *   11/21/2001 3:38PM ST : Created                                                            *
- *=============================================================================================*/
+// Deletes all values and sub keys.
+// WARNING: !!!!! DANGER DANGER !!!!!
 void RegistryClass::Delete_Registry_Tree(char *path)
 {
 	if (!IsLocked) {

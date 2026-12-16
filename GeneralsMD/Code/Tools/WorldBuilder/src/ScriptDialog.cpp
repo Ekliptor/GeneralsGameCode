@@ -247,17 +247,17 @@ void ScriptDialog::OnSelchangedScriptTree(NMHDR* pNMHDR, LRESULT* pResult)
 /* The purpose of these two functions is to allow
 the inner class CSDTreeCtrl the ability to check
 what Script and ScriptGroup belong to the cursor location */
-Script *ScriptDialog::friend_getCurScript(void)
+Script *ScriptDialog::friend_getCurScript()
 {
 	return getCurScript();
 }
 
-ScriptGroup *ScriptDialog::friend_getCurGroup(void)
+ScriptGroup *ScriptDialog::friend_getCurGroup()
 {
 	return getCurGroup();
 }
 
-Script *ScriptDialog::getCurScript(void)
+Script *ScriptDialog::getCurScript()
 {
 	if (m_curSelection.m_objType == ListType::SCRIPT_IN_PLAYER_TYPE || m_curSelection.m_objType == ListType::SCRIPT_IN_GROUP_TYPE) {
 		ScriptList *pSL = m_sides.getSideInfo(m_curSelection.m_playerIndex)->getScriptList();
@@ -286,7 +286,7 @@ Script *ScriptDialog::getCurScript(void)
 	return nullptr;
 }
 
-ScriptGroup *ScriptDialog::getCurGroup(void)
+ScriptGroup *ScriptDialog::getCurGroup()
 {
 	ScriptList *pSL = m_sides.getSideInfo(m_curSelection.m_playerIndex)->getScriptList();
 	if (m_curSelection.m_objType == ListType::PLAYER_TYPE) {
@@ -418,7 +418,8 @@ void ScriptDialog::patchScriptParametersForGC(Script *pScript)
 				warning = EditParameter::getWarningText(pParm, FALSE);
 				if (!warning.isEmpty()) {
 					if (pParm->getParameterType() == Parameter::OBJECT_TYPE)
-					{	//see if removing the GC prefix fixes this warning:
+					{
+						//see if removing the GC prefix fixes this warning:
 						AsciiString uiString = pParm->getString();
 						if (uiString.isEmpty())
 							uiString = "???";
@@ -427,7 +428,8 @@ void ScriptDialog::patchScriptParametersForGC(Script *pScript)
 							pParm->friend_setString(swapString);
 							warning = EditParameter::getWarningText(pParm, FALSE);
 							if (!warning.isEmpty())
-							{	//Removing GC prefix didn't help, so restore original
+							{
+								//Removing GC prefix didn't help, so restore original
 								pParm->friend_setString(uiString);
 							}
 							else
@@ -450,7 +452,8 @@ void ScriptDialog::patchScriptParametersForGC(Script *pScript)
 			warning = EditParameter::getWarningText(pParm, TRUE);
 			if (!warning.isEmpty()) {
 				if (pParm->getParameterType() == Parameter::OBJECT_TYPE)
-				{	//see if removing the GC prefix fixes this warning:
+				{
+					//see if removing the GC prefix fixes this warning:
 					AsciiString uiString = pParm->getString();
 					if (uiString.isEmpty())
 						uiString = "???";
@@ -459,7 +462,8 @@ void ScriptDialog::patchScriptParametersForGC(Script *pScript)
 						pParm->friend_setString(swapString);
 						warning = EditParameter::getWarningText(pParm, FALSE);
 						if (!warning.isEmpty())
-						{	//Removing GC prefix didn't help, so restore original
+						{
+							//Removing GC prefix didn't help, so restore original
 							pParm->friend_setString(uiString);
 						}
 						else
@@ -474,7 +478,7 @@ void ScriptDialog::patchScriptParametersForGC(Script *pScript)
 }
 
 /*Checks all script parameters for obsolete values (example: mission disk using GC_ templates)*/
-void ScriptDialog::checkParametersForGC(void)
+void ScriptDialog::checkParametersForGC()
 {
 	SidesList *sidesListP = TheSidesList;
 	Int i;
@@ -485,7 +489,8 @@ void ScriptDialog::checkParametersForGC(void)
 		for (pScr = pSL->getScript(); pScr; pScr=pScr->getNext()) {
 			updateScriptWarning(pScr);
 			if (pScr->hasWarnings())
-			{	//check if this is using invalid GC parameters
+			{
+				//check if this is using invalid GC parameters
 				patchScriptParametersForGC(pScr);
 			}
 		}
@@ -610,8 +615,6 @@ void ScriptDialog::setIconGroup(HTREEITEM item)
 
 	if (getCurGroup()->hasWarnings())
 		pTree->SetItemState(item, INDEXTOSTATEIMAGEMASK(3), TVIS_STATEIMAGEMASK);
-
-	return;
 }
 
 void ScriptDialog::setIconScript(HTREEITEM item)
@@ -626,8 +629,6 @@ void ScriptDialog::setIconScript(HTREEITEM item)
 
 	if (getCurScript()->hasWarnings())
 		pTree->SetItemState(item, INDEXTOSTATEIMAGEMASK(4), TVIS_STATEIMAGEMASK);
-
-	return;
 }
 
 Bool ScriptDialog::updateIcons(HTREEITEM hItem)
@@ -1160,7 +1161,7 @@ void ScriptDialog::markWaypoint(MapObject *pObj)
 void ScriptDialog::scanParmForWaypointsAndTeams(Parameter *pParm, Bool doUnits, Bool doWaypoints, Bool doTriggers)
 {
 	if (pParm->getParameterType() == Parameter::WAYPOINT && doWaypoints) {
-		AsciiString waypointName  = pParm->getString();
+		const AsciiString &waypointName  = pParm->getString();
 		MapObject *pObj;
 		for (pObj = MapObject::getFirstMapObject(); pObj; pObj = pObj->getNext()) {
 			if (pObj->isWaypoint() && pObj->getWaypointName()==waypointName) {
@@ -1169,7 +1170,7 @@ void ScriptDialog::scanParmForWaypointsAndTeams(Parameter *pParm, Bool doUnits, 
 		}
 	}
 	if (pParm->getParameterType() == Parameter::WAYPOINT_PATH && doWaypoints) {
-		AsciiString waypointPathLabel = pParm->getString();
+		const AsciiString &waypointPathLabel = pParm->getString();
 		MapObject *pObj;
 		for (pObj = MapObject::getFirstMapObject(); pObj; pObj = pObj->getNext()) {
 			if (pObj->isWaypoint() ) {
@@ -1187,7 +1188,7 @@ void ScriptDialog::scanParmForWaypointsAndTeams(Parameter *pParm, Bool doUnits, 
 		}
 	}
 	if (pParm->getParameterType() == Parameter::TEAM) {
-		AsciiString teamName  = pParm->getString();
+		const AsciiString &teamName  = pParm->getString();
 		TeamsInfo * pInfo = m_sides.findTeamInfo(teamName);
 		if (pInfo) {
 			pInfo->getDict()->setBool(TheKey_exportWithScript, true);
@@ -1204,7 +1205,7 @@ void ScriptDialog::scanParmForWaypointsAndTeams(Parameter *pParm, Bool doUnits, 
 		}
 	}
 	if (pParm->getParameterType() == Parameter::UNIT) {
-		AsciiString unitName  = pParm->getString();
+		const AsciiString &unitName  = pParm->getString();
 		if (doUnits) {
 			MapObject *pObj;
 			for (pObj = MapObject::getFirstMapObject(); pObj; pObj = pObj->getNext()) {
@@ -1295,7 +1296,7 @@ void ScriptDialog::OnSave()
 	// change it back.
 	char buf[_MAX_PATH];
 	::GetModuleFileName(nullptr, buf, sizeof(buf));
-	if (char *pEnd = strrchr(buf, '\\')) {
+	if (char *pEnd = getLastPathSeparator(buf)) {
 		*pEnd = 0;
 	}
 	::SetCurrentDirectory(buf);
@@ -1514,7 +1515,7 @@ void ScriptDialog::OnLoad()
 	// change it back.
 	char buf[_MAX_PATH];
 	::GetModuleFileName(nullptr, buf, sizeof(buf));
-	if (char *pEnd = strrchr(buf, '\\')) {
+	if (char *pEnd = getLastPathSeparator(buf)) {
 		*pEnd = 0;
 	}
 	CWorldBuilderDoc* pDoc = CWorldBuilderDoc::GetActiveDoc();
@@ -1588,6 +1589,9 @@ void ScriptDialog::OnLoad()
 					msg += m_readPlayerNames[i].str();
 					msg += ", discarding scripts for this player.";
 					::AfxMessageBox(msg);
+
+					deleteInstance(scripts[i]);
+					scripts[i] = nullptr;
 					continue;
 				}
 			}
@@ -1595,8 +1599,8 @@ void ScriptDialog::OnLoad()
 				curSide = 0;
 				::AfxMessageBox("Imported scripts came from more players than exist in this map.  Additional scripts moved to Neutral player.");
 			}
-			ScriptList *pSL = m_sides.getSideInfo(curSide)->getScriptList();
 
+			ScriptList *pSL = m_sides.getSideInfo(curSide)->getScriptList();
 			if (pSL) {
 				Script *pScr;
 				Script *pNextScr;
@@ -1620,8 +1624,10 @@ void ScriptDialog::OnLoad()
 															copied into the current scripts. */
 				scripts[i] = nullptr;
 				//reloadPlayer(curSide, pSL);
+			} else {
+				deleteInstance(scripts[i]);
+				scripts[i] = nullptr;
 			}
-
 		}
 
 		for (i = 0; i < m_sides.getNumSides(); i++) {

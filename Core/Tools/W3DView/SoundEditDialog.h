@@ -18,9 +18,9 @@
 
 #pragma once
 
-#include "wwstring.h"
+#include "WWLib/wwstring.h"
 #include "resource.h"
-#include "soundrobj.h"
+#include "WW3D2/soundrobj.h"
 
 /////////////////////////////////////////////////////////////////////
 //	Forward declarations
@@ -37,7 +37,7 @@ class SoundEditDialogClass : public CDialog
 {
 public:
 	SoundEditDialogClass (CWnd *parent);
-	virtual ~SoundEditDialogClass (void);
+	virtual ~SoundEditDialogClass () override;
 
 // Form Data
 public:
@@ -57,14 +57,14 @@ public:
 	// ClassWizard generated virtual function overrides
 	//{{AFX_VIRTUAL(SoundEditDialogClass)
 	protected:
-	virtual void DoDataExchange(CDataExchange* pDX);    // DDX/DDV support
+	virtual void DoDataExchange(CDataExchange* pDX) override;    // DDX/DDV support
 	//}}AFX_VIRTUAL
 
 // Implementation
 protected:
 #ifdef RTS_DEBUG
-	virtual void AssertValid() const;
-	virtual void Dump(CDumpContext& dc) const;
+	virtual void AssertValid() const override;
+	virtual void Dump(CDumpContext& dc) const override;
 #endif
 
 	// Generated message map functions
@@ -73,9 +73,9 @@ protected:
 	afx_msg void On2DRadio();
 	afx_msg void On3DRadio();
 	afx_msg void OnPlay();
-	virtual BOOL OnInitDialog();
-	virtual void OnOK();
-	virtual void OnCancel();
+	virtual BOOL OnInitDialog() override;
+	virtual void OnOK() override;
+	virtual void OnCancel() override;
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()
 
@@ -85,15 +85,15 @@ public:
 	//	Public methods
 	///////////////////////////////////////////////////////
 	void							Set_Sound (SoundRenderObjClass *sound)	{ REF_PTR_SET (SoundRObj, sound); }
-	SoundRenderObjClass *	Get_Sound (void) const						{ if (SoundRObj != nullptr) SoundRObj->Add_Ref (); return SoundRObj; }
+	SoundRenderObjClass *	Get_Sound () const						{ if (SoundRObj != nullptr) SoundRObj->Add_Ref (); return SoundRObj; }
 
 protected:
 
 	///////////////////////////////////////////////////////
 	//	Protected methods
 	///////////////////////////////////////////////////////
-	void							Update_Enable_State (void);
-	AudibleSoundClass *		Create_Sound_Object (void);
+	void							Update_Enable_State ();
+	AudibleSoundClass *		Create_Sound_Object ();
 
 private:
 

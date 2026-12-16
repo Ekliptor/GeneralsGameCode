@@ -22,7 +22,6 @@
 
 #include "StdAfx.h"
 
-#include "Lib/BaseType.h"
 #include "MyToolbar.h"
 #include "resource.h"
 #include "WorldBuilderView.h"
@@ -53,12 +52,12 @@ void CellSizeToolBar::CellSizeChanged(Int cellSize)
 	}
 }
 
-CellSizeToolBar::~CellSizeToolBar(void)
+CellSizeToolBar::~CellSizeToolBar()
 {
 	m_staticThis = nullptr;
 }
 
-void CellSizeToolBar::SetupSlider(void)
+void CellSizeToolBar::SetupSlider()
 {
 	CWnd *pWnd = GetDlgItem(ID_SLIDER);
 	CRect rect;

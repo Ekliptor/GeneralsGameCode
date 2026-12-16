@@ -30,8 +30,6 @@
  *                                                                                             *
  *                    $Revision:: 18                                                          $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 
@@ -40,36 +38,7 @@
 #include "WWAudio.h"
 #include "SoundScene.h"
 #include "Utils.h"
-#include "SoundChunkIDs.h"
-#include "persistfactory.h"
-#include "chunkio.h"
 #include "sound3dhandle.h"
-
-
-//////////////////////////////////////////////////////////////////////////////////
-//
-//	Static factories
-//
-//////////////////////////////////////////////////////////////////////////////////
-SimplePersistFactoryClass<Sound3DClass, CHUNKID_SOUND3D> _Sound3DPersistFactory;
-
-
-enum
-{
-	CHUNKID_VARIABLES			= 0x11090955,
-	CHUNKID_BASE_CLASS
-};
-
-enum
-{
-	VARID_AUTO_CALC_VEL		= 0x01,
-	VARID_CURR_VEL,
-	VARID_XXX1,
-	VARID_XXX2,
-	VARID_MAX_VOL_RADIUS,
-	VARID_IS_STATIC,
-};
-
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -85,7 +54,6 @@ Sound3DClass::Sound3DClass ()
 	  m_IsStatic (false),
 	  m_IsTransformInitted (false)
 {
-	return ;
 }
 
 
@@ -104,7 +72,6 @@ Sound3DClass::Sound3DClass (const Sound3DClass &src)
 	  AudibleSoundClass (src)
 {
 	(*this) = src;
-	return ;
 }
 
 
@@ -116,7 +83,6 @@ Sound3DClass::Sound3DClass (const Sound3DClass &src)
 Sound3DClass::~Sound3DClass ()
 {
  	Free_Miles_Handle ();
-	return ;
 }
 
 
@@ -248,7 +214,6 @@ Sound3DClass::Set_Transform (const Matrix3D &transform)
 	}
 
 	Update_Miles_Transform ();
-	return ;
 }
 
 
@@ -269,8 +234,6 @@ Sound3DClass::Set_Listener_Transform (const Matrix3D &tm)
 
 		Update_Miles_Transform ();
 	}
-
-	return ;
 }
 
 
@@ -323,8 +286,6 @@ Sound3DClass::Update_Miles_Transform ()
 										  up.Z,
 										  up.X);
 	}
-
-	return ;
 }
 
 
@@ -361,9 +322,8 @@ Sound3DClass::Set_Position (const Vector3 &position)
 			//
 			//	Transform the sound's position into 'listener-space'
 			//
-			Vector3 sound_pos	= position;
 			Vector3 listener_space_pos;
-			Matrix3D::Inverse_Transform_Vector (m_ListenerTransform, sound_pos, &listener_space_pos);
+			Matrix3D::Inverse_Transform_Vector (m_ListenerTransform, position, &listener_space_pos);
 
 			//
 			//	Update the object's position inside of Miles
@@ -372,8 +332,6 @@ Sound3DClass::Set_Position (const Vector3 &position)
 					listener_space_pos.Z, listener_space_pos.X);
 		}
 	}
-
-	return ;
 }
 
 
@@ -401,8 +359,6 @@ Sound3DClass::Set_Velocity (const Vector3 &velocity)
 												m_CurrentVelocity.Z,
 												m_CurrentVelocity.X);
 	}
-
-	return ;
 }
 
 
@@ -425,8 +381,6 @@ Sound3DClass::Set_DropOff_Radius (float radius)
 													m_DropOffRadius,
 													(m_MaxVolRadius > 1.0F) ? m_MaxVolRadius : 1.0F);
 	}
-
-	return ;
 }
 
 
@@ -447,8 +401,6 @@ Sound3DClass::Set_Max_Vol_Radius (float radius)
 													m_DropOffRadius,
 													(m_MaxVolRadius > 1.0F) ? m_MaxVolRadius : 1.0F);
 	}
-
-	return ;
 }
 
 
@@ -534,8 +486,6 @@ Sound3DClass::Initialize_Miles_Handle ()
 		// Associate this object instance with the handle
 		m_SoundHandle->Set_Sample_User_Data (INFO_OBJECT_PTR, (void *)this);
 	}
-
-	return ;
 }
 
 
@@ -555,8 +505,6 @@ Sound3DClass::Allocate_Miles_Handle ()
 	if (m_SoundHandle == nullptr) {
 		Set_Miles_Handle ((MILES_HANDLE)WWAudioClass::Get_Instance ()->Get_3D_Sample (*this));
 	}
-
-	return ;
 }
 
 
@@ -579,8 +527,6 @@ Sound3DClass::Add_To_Scene (bool start_playing)
 		}
 		m_Scene = scene;
 	}
-
-	return ;
 }
 
 
@@ -604,8 +550,6 @@ Sound3DClass::Remove_From_Scene ()
 		m_Scene = nullptr;
 		m_PhysWrapper = nullptr;
 	}
-
-	return ;
 }
 
 
@@ -619,88 +563,7 @@ Sound3DClass::On_Loop_End ()
 {
 	// Allow the base class to process this message
 	AudibleSoundClass::On_Loop_End ();
-	return ;
 }
-
-/////////////////////////////////////////////////////////////////////////////////
-//
-//	Get_Factory
-//
-/////////////////////////////////////////////////////////////////////////////////
-const PersistFactoryClass &
-Sound3DClass::Get_Factory () const
-{
-	return _Sound3DPersistFactory;
-}
-
-
-//////////////////////////////////////////////////////////////////////////////////
-//
-//	Save
-//
-//////////////////////////////////////////////////////////////////////////////////
-bool
-Sound3DClass::Save (ChunkSaveClass &csave)
-{
-	csave.Begin_Chunk (CHUNKID_BASE_CLASS);
-		AudibleSoundClass::Save (csave);
-	csave.End_Chunk ();
-
-	csave.Begin_Chunk (CHUNKID_VARIABLES);
-
-		WRITE_MICRO_CHUNK (csave, VARID_AUTO_CALC_VEL, m_bAutoCalcVel);
-		WRITE_MICRO_CHUNK (csave, VARID_CURR_VEL, m_CurrentVelocity);
-
-		WRITE_MICRO_CHUNK (csave, VARID_MAX_VOL_RADIUS, m_MaxVolRadius);
-		WRITE_MICRO_CHUNK (csave, VARID_IS_STATIC, m_IsStatic);
-
-	csave.End_Chunk ();
-
-	return true;
-}
-
-
-//////////////////////////////////////////////////////////////////////////////////
-//
-//	Load
-//
-//////////////////////////////////////////////////////////////////////////////////
-bool
-Sound3DClass::Load (ChunkLoadClass &cload)
-{
-	while (cload.Open_Chunk ()) {
-		switch (cload.Cur_Chunk_ID ()) {
-
-			case CHUNKID_BASE_CLASS:
-				AudibleSoundClass::Load (cload);
-				break;
-
-			case CHUNKID_VARIABLES:
-			{
-				//
-				//	Read all the variables from their micro-chunks
-				//
-				while (cload.Open_Micro_Chunk ()) {
-					switch (cload.Cur_Micro_Chunk_ID ()) {
-
-						READ_MICRO_CHUNK (cload, VARID_AUTO_CALC_VEL, m_bAutoCalcVel);
-						READ_MICRO_CHUNK (cload, VARID_CURR_VEL, m_CurrentVelocity);
-						READ_MICRO_CHUNK (cload, VARID_MAX_VOL_RADIUS, m_MaxVolRadius);
-						READ_MICRO_CHUNK (cload, VARID_IS_STATIC, m_IsStatic);
-					}
-
-					cload.Close_Micro_Chunk ();
-				}
-			}
-			break;
-		}
-
-		cload.Close_Chunk ();
-	}
-
-	return true;
-}
-
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 //
@@ -731,6 +594,4 @@ Sound3DClass::Set_Miles_Handle (MILES_HANDLE handle)
 		//
 		Initialize_Miles_Handle ();
 	}
-
-	return ;
 }

@@ -28,6 +28,8 @@
 #include <math.h>
 #include "Utils.h"
 
+#include <Utility/algorithm_adapter.h>
+
 
 #ifdef RTS_DEBUG
 #define new DEBUG_NEW
@@ -43,7 +45,7 @@ static char THIS_FILE[] = __FILE__;
 //
 // ColorPickerClass
 //
-ColorPickerClass::ColorPickerClass (void)
+ColorPickerClass::ColorPickerClass ()
 	: m_hBitmap (nullptr),
 	  m_iWidth (0),
 	  m_iHeight (0),
@@ -55,7 +57,6 @@ ColorPickerClass::ColorPickerClass (void)
 	  m_CurrentHue (0),
 	  CWnd ()
 {
-	return ;
 }
 
 
@@ -63,7 +64,7 @@ ColorPickerClass::ColorPickerClass (void)
 //
 // ~ColorPickerClass
 //
-ColorPickerClass::~ColorPickerClass (void)
+ColorPickerClass::~ColorPickerClass ()
 {
 	if (m_hMemDC != nullptr) {
 		::DeleteObject (m_hMemDC);
@@ -71,7 +72,6 @@ ColorPickerClass::~ColorPickerClass (void)
 	}
 
 	Free_Bitmap ();
-	return ;
 }
 
 
@@ -93,7 +93,7 @@ END_MESSAGE_MAP()
 // OnPaint
 //
 void
-ColorPickerClass::OnPaint (void)
+ColorPickerClass::OnPaint ()
 {
 	CPaintDC dc (this);
 
@@ -108,8 +108,6 @@ ColorPickerClass::OnPaint (void)
 		::SelectObject (m_hMemDC, hold_bmp);
 		Paint_Marker ();
 	}
-
-	return ;
 }
 
 
@@ -138,8 +136,6 @@ RegisterColorPicker (HINSTANCE hinst)
 		// Let the windows manager know about this global class
 		::RegisterClass (&wndclass);
 	}
-
-	return ;
 }
 
 
@@ -213,7 +209,7 @@ fnColorPickerProc
 
 			// Get the creation information from the window handle
 			ColorPickerClass *pwnd = (ColorPickerClass *)::GetProp (hwnd, "CLASSPOINTER");
-			BOOL created = (BOOL)::GetProp (hwnd, "CREATED");
+			BOOL created = (BOOL)(uintptr_t)::GetProp (hwnd, "CREATED");
 
 			if (pwnd != nullptr) {
 				pwnd->Detach ();
@@ -297,7 +293,7 @@ ColorPickerClass::Create
 //
 /////////////////////////////////////////////////////////////////////////////
 void
-ColorPickerClass::Create_Bitmap (void)
+ColorPickerClass::Create_Bitmap ()
 {
 	// Start fresh
 	Free_Bitmap ();
@@ -337,7 +333,6 @@ ColorPickerClass::Create_Bitmap (void)
 
 	// Paint the color range into this bitmap
 	Paint_DIB (m_iWidth, m_iHeight, m_pBits);
-	return ;
 }
 
 
@@ -369,8 +364,6 @@ ColorPickerClass::Fill_Rect
 			pbits[index++] = red;
 		}
 	}
-
-	return ;
 }
 
 
@@ -428,7 +421,6 @@ Polar_To_Rect (float radius, float angle, float &x, float &y)
 {
 	x = radius * float(cos(angle));
 	y = radius * float(sin(angle));
-	return ;
 }
 
 
@@ -447,8 +439,6 @@ Rect_To_Polar (float x, float y, float &radius, float &angle)
 		radius = (float)::sqrt ((x * x) + (y * y));
 		angle = (float)::atan2 (y, x);
 	}
-
-	return ;
 }
 
 
@@ -498,7 +488,6 @@ RGB_to_Hue (int red_val, int green_val, int blue_val, float &hue, float &value)
 	}
 
 	value = (float)::fabs (hue_radius / 255);
-	return ;
 }
 
 
@@ -510,12 +499,6 @@ RGB_to_Hue (int red_val, int green_val, int blue_val, float &hue, float &value)
 CPoint
 ColorPickerClass::Point_From_Color (COLORREF color)
 {
-	// Window's bitmaps are DWORD aligned, so make sure
-	// we take that into account.
-	int alignment_offset = (m_iWidth * 3) % 4;
-	alignment_offset = (alignment_offset != 0) ? (4 - alignment_offset) : 0;
-	int scanline_size = (m_iWidth * 3) + alignment_offset;
-
 	int red = GetRValue (color);
 	int green = GetGValue (color);
 	int blue = GetBValue (color);
@@ -529,7 +512,7 @@ ColorPickerClass::Point_From_Color (COLORREF color)
 	int width = rect.right-rect.left;
 	int height = rect.bottom-rect.top;
 
-	float whiteness = (float)min (min (red, green), blue);
+	float whiteness = (float)std::min (blue, std::min (green, red));
 	float percent = whiteness / 255;
 	float darkness = 0;
 
@@ -540,7 +523,7 @@ ColorPickerClass::Point_From_Color (COLORREF color)
 		float start_red = (red - whiteness) / (1 - percent);
 		float start_green = (green - whiteness) / (1 - percent);
 		float start_blue = (blue - whiteness) / (1 - percent);
-		darkness = max (max (start_red, start_green), start_blue);
+		darkness = std::max (start_blue, std::max (start_green, start_red));
 	}
 
 	int x = int(width * hue);
@@ -682,8 +665,6 @@ ColorPickerClass::Paint_DIB
 		// Increment the current color component
 		(*pcurr_component) = (*pcurr_component) + curr_inc;
 	}
-
-	return ;
 }
 
 
@@ -693,7 +674,7 @@ ColorPickerClass::Paint_DIB
 //
 /////////////////////////////////////////////////////////////////////////////
 void
-ColorPickerClass::Free_Bitmap (void)
+ColorPickerClass::Free_Bitmap ()
 {
 	if (m_hBitmap != nullptr) {
 		::DeleteObject (m_hBitmap);
@@ -703,7 +684,6 @@ ColorPickerClass::Free_Bitmap (void)
 
 	m_iWidth = 0;
 	m_iHeight = 0;
-	return ;
 }
 
 
@@ -729,7 +709,6 @@ ColorPickerClass::OnSize
 	// Determine the new point based on the current color
 	//m_CurrentColor = RGB (128, 222, 199);
 	//m_CurrentPoint = Point_From_Color (m_CurrentColor);
-	return ;
 }
 
 
@@ -792,7 +771,6 @@ ColorPickerClass::OnLButtonDown
 
 	// Allow the base class to process this message
 	CWnd::OnLButtonDown (nFlags, point);
-	return ;
 }
 
 
@@ -816,7 +794,6 @@ ColorPickerClass::OnLButtonUp
 
 	// Allow the base class to process this message
 	CWnd::OnLButtonUp (nFlags, point);
-	return ;
 }
 
 
@@ -861,7 +838,6 @@ ColorPickerClass::OnMouseMove
 
 	// Allow the base class to process this message
 	CWnd::OnMouseMove (nFlags, point);
-	return ;
 }
 
 
@@ -882,8 +858,6 @@ ColorPickerClass::Calc_Display_Rect (RECT &rect)
 		rect.top += 1;
 		rect.bottom -= 1;
 	}
-
-	return ;
 }
 
 
@@ -893,7 +867,7 @@ ColorPickerClass::Calc_Display_Rect (RECT &rect)
 //
 /////////////////////////////////////////////////////////////////////////////
 void
-ColorPickerClass::Erase_Marker (void)
+ColorPickerClass::Erase_Marker ()
 {
 	HDC hdc = ::GetDC (m_hWnd);
 	if (m_hMemDC != nullptr) {
@@ -916,7 +890,6 @@ ColorPickerClass::Erase_Marker (void)
 	}
 
 	::ReleaseDC (m_hWnd, hdc);
-	return ;
 }
 
 
@@ -926,7 +899,7 @@ ColorPickerClass::Erase_Marker (void)
 //
 /////////////////////////////////////////////////////////////////////////////
 void
-ColorPickerClass::Paint_Marker (void)
+ColorPickerClass::Paint_Marker ()
 {
 	HDC hdc = ::GetDC (m_hWnd);
 	if (m_hMemDC != nullptr) {
@@ -951,7 +924,6 @@ ColorPickerClass::Paint_Marker (void)
 	}
 
 	::ReleaseDC (m_hWnd, hdc);
-	return ;
 }
 
 
@@ -970,7 +942,6 @@ ColorPickerClass::Select_Color (int red, int green, int blue)
 	// Refresh the window
 	InvalidateRect (nullptr, FALSE);
 	UpdateWindow ();
-	return ;
 }
 
 
@@ -985,5 +956,4 @@ ColorPickerClass::Get_Current_Color (int *red, int *green, int *blue)
 	(*red)	= GetRValue (m_CurrentColor);
 	(*green)	= GetGValue (m_CurrentColor);
 	(*blue)	= GetBValue (m_CurrentColor);
-	return ;
 }

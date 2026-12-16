@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include "PreRTS.h"
+#include "Precompiled/PreRTS.h"
 #include "OpenALAudioDevice/OpenALAudioManager.h"
 #include "OpenALAudioDevice/OpenALAudioStream.h"
 #include "OpenALAudioDevice/OpenALAudioFileCache.h"
@@ -378,7 +378,7 @@ Real OpenALAudioManager::effectiveVolume(const AudioEventRTS* event) const
 				if (pos)
 				{
 					Coord3D delta = m_listenerPosition;
-					delta.sub(pos);
+					delta.sub(*pos);
 					const Real objDistance = delta.length();
 
 					Real objMinDistance = info->m_minDistance;
@@ -422,7 +422,7 @@ Real OpenALAudioManager::effectiveVolume(const AudioEventRTS* event) const
 void OpenALAudioManager::applyVolume(PlayingAudio* pa)
 {
 	if (pa == nullptr || pa->source == 0) return;
-	alSourcef(pa->source, AL_GAIN, effectiveVolume(pa->event));
+	alSourcef(pa->source, AL_GAIN, effectiveVolume(pa->event.Peek()));
 }
 
 ALuint OpenALAudioManager::acquireSource()
@@ -439,7 +439,6 @@ ALuint OpenALAudioManager::acquireSource()
 				alSourceStop(stolen);
 				alSourcei(stolen, AL_BUFFER, 0);
 				if (m_fileCache) m_fileCache->closeBuffer(pa->buffer);
-				if (pa->event) releaseAudioEventRTS(pa->event);
 				delete pa;
 				m_playingSounds.erase(it);
 				return stolen;
@@ -478,9 +477,6 @@ OpenALAudioManager::finalizeEntry(std::list<PlayingAudio*>& list,
 		if (m_fileCache && pa->buffer != 0) {
 			m_fileCache->closeBuffer(pa->buffer);
 		}
-		if (pa->event) {
-			releaseAudioEventRTS(pa->event);
-		}
 		delete pa;
 	}
 	return list.erase(it);
@@ -498,19 +494,14 @@ AsciiString OpenALAudioManager::filenameForPortion(AudioEventRTS* event) const
 	}
 }
 
-void OpenALAudioManager::playAudioEvent(AudioEventRTS* event)
+void OpenALAudioManager::playAudioEvent(RefCountPtr<DynamicAudioEventRTS> event)
 {
-	if (event == nullptr) {
-		return;
-	}
-	if (m_fileCache == nullptr) {
-		releaseAudioEventRTS(event);
+	if (event == nullptr || m_fileCache == nullptr) {
 		return;
 	}
 
 	const AudioEventInfo* info = event->getAudioEventInfo();
 	if (info == nullptr) {
-		releaseAudioEventRTS(event);
 		return;
 	}
 
@@ -519,15 +510,13 @@ void OpenALAudioManager::playAudioEvent(AudioEventRTS* event)
 	// generatePlayInfo (already called by the base addAudioEvent) seeds
 	// m_portionToPlayNext to PP_Attack when attack sounds exist, otherwise
 	// PP_Sound. Read it so the right file loads below.
-	const AsciiString path = filenameForPortion(event);
+	const AsciiString path = filenameForPortion(event.Peek());
 	if (path.isEmpty()) {
-		releaseAudioEventRTS(event);
 		return;
 	}
 
 	ALuint buffer = m_fileCache->openBuffer(path);
 	if (buffer == 0) {
-		releaseAudioEventRTS(event);
 		return;
 	}
 
@@ -545,7 +534,6 @@ void OpenALAudioManager::playAudioEvent(AudioEventRTS* event)
 
 	if (source == 0) {
 		m_fileCache->closeBuffer(buffer);
-		releaseAudioEventRTS(event);
 		return;
 	}
 
@@ -616,17 +604,16 @@ void OpenALAudioManager::playAudioEvent(AudioEventRTS* event)
 
 Bool OpenALAudioManager::shouldProcessRequestThisFrame(const AudioRequest* req) const
 {
-	// Mirrors MilesAudioManager::shouldProcessRequestThisFrame (line 2483).
-	if (req == nullptr || !req->m_usePendingEvent) return TRUE;
-	if (req->m_pendingEvent == nullptr) return TRUE;
+	// Mirrors MilesAudioManager::shouldProcessRequestThisFrame.
+	if (req == nullptr || req->m_pendingEvent == nullptr) return TRUE;
 	return req->m_pendingEvent->getDelay() < MSEC_PER_LOGICFRAME_REAL;
 }
 
 void OpenALAudioManager::adjustRequest(AudioRequest* req)
 {
-	// Mirrors MilesAudioManager::adjustRequest (line 2497): tick the delay
+	// Mirrors MilesAudioManager::adjustRequest: tick the delay
 	// timer by one logic frame so a delayed event becomes eligible next frame.
-	if (req == nullptr || !req->m_usePendingEvent || req->m_pendingEvent == nullptr) {
+	if (req == nullptr || req->m_pendingEvent == nullptr) {
 		return;
 	}
 	req->m_pendingEvent->decrementDelay(MSEC_PER_LOGICFRAME_REAL);
@@ -635,7 +622,7 @@ void OpenALAudioManager::adjustRequest(AudioRequest* req)
 
 void OpenALAudioManager::processRequestList()
 {
-	// Mirrors MilesAudioManager::processRequestList (line 2224). Iterate rather
+	// Mirrors MilesAudioManager::processRequestList. Iterate rather
 	// than drain so delayed requests can be left in place for next frame.
 	auto it = m_audioRequests.begin();
 	while (it != m_audioRequests.end()) {
@@ -654,19 +641,19 @@ void OpenALAudioManager::processRequestList()
 		switch (req->m_request)
 		{
 			case AR_Play:
-				if (req->m_usePendingEvent && req->m_pendingEvent != nullptr) {
-					AudioEventRTS* ev = req->m_pendingEvent;
+				if (req->m_pendingEvent != nullptr) {
+					RefCountPtr<DynamicAudioEventRTS> ev = req->m_pendingEvent;
 					req->m_pendingEvent = nullptr;
 					playAudioEvent(ev);
 				}
 				break;
 			case AR_Stop:
-				if (!req->m_usePendingEvent) {
+				if (req->m_pendingEvent == nullptr) {
 					stopAudioByHandle(req->m_handleToInteractOn, /*immediate=*/FALSE);
 				}
 				break;
 			case AR_Pause:
-				if (!req->m_usePendingEvent) {
+				if (req->m_pendingEvent == nullptr) {
 					pauseAudioByHandle(req->m_handleToInteractOn);
 				}
 				break;
@@ -683,7 +670,7 @@ Bool OpenALAudioManager::handleSourceStopped(PlayingAudio* pa)
 	// buffer / kicked the source), FALSE if the caller should finalize it.
 	if (pa == nullptr || pa->event == nullptr || pa->source == 0) return FALSE;
 
-	AudioEventRTS* ev = pa->event;
+	AudioEventRTS* ev = pa->event.Peek();
 	const AudioEventInfo* info = ev->getAudioEventInfo();
 	if (info == nullptr) return FALSE;
 
@@ -936,12 +923,12 @@ void OpenALAudioManager::killAudioEventImmediately(AudioHandle audioEvent)
 	stopAudioByHandle(audioEvent, /*immediate=*/TRUE);
 }
 
-void OpenALAudioManager::nextMusicTrack()
+AsciiString OpenALAudioManager::nextMusicTrack()
 {
 	// Use the base class's track-name table to pick the successor; hand off
 	// to MusicManager which queues AR_Play via the request pipe.
 	if (m_currentMusicTrackName.isEmpty()) {
-		if (m_musicTracks.empty()) return;
+		if (m_musicTracks.empty()) return AsciiString::TheEmptyString;
 		m_currentMusicTrackName = m_musicTracks.front();
 	} else {
 		m_currentMusicTrackName = nextTrackName(m_currentMusicTrackName);
@@ -950,12 +937,13 @@ void OpenALAudioManager::nextMusicTrack()
 
 	AudioEventRTS ev(m_currentMusicTrackName);
 	TheAudio->addAudioEvent(&ev);
+	return m_currentMusicTrackName;
 }
 
-void OpenALAudioManager::prevMusicTrack()
+AsciiString OpenALAudioManager::prevMusicTrack()
 {
 	if (m_currentMusicTrackName.isEmpty()) {
-		if (m_musicTracks.empty()) return;
+		if (m_musicTracks.empty()) return AsciiString::TheEmptyString;
 		m_currentMusicTrackName = m_musicTracks.back();
 	} else {
 		m_currentMusicTrackName = prevTrackName(m_currentMusicTrackName);
@@ -964,6 +952,7 @@ void OpenALAudioManager::prevMusicTrack()
 
 	AudioEventRTS ev(m_currentMusicTrackName);
 	TheAudio->addAudioEvent(&ev);
+	return m_currentMusicTrackName;
 }
 
 Bool OpenALAudioManager::isMusicPlaying() const
@@ -1065,7 +1054,7 @@ Int OpenALAudioManager::countEventName(const AsciiString& eventName) const
 	walk(m_playingMusic);
 	walk(m_playingSpeech);
 	for (const AudioRequest* req : m_audioRequests) {
-		if (req && req->m_usePendingEvent && req->m_pendingEvent
+		if (req && req->m_pendingEvent
 			&& req->m_pendingEvent->getEventName() == eventName) {
 			++count;
 		}
@@ -1089,7 +1078,7 @@ Bool OpenALAudioManager::isObjectPlayingVoice(UnsignedInt objID) const
 			if (!info || !(info->m_type & ST_VOICE)) continue;
 			// Const getter on AudioEventRTS isn't available for ObjectID; cast
 			// away const locally since the query is read-only semantically.
-			AudioEventRTS* mutable_event = const_cast<AudioEventRTS*>(pa->event);
+			AudioEventRTS* mutable_event = const_cast<AudioEventRTS*>(static_cast<const AudioEventRTS*>(pa->event.Peek()));
 			if (static_cast<UnsignedInt>(mutable_event->getObjectID()) == objID) return true;
 		}
 		return false;
@@ -1194,10 +1183,9 @@ void OpenALAudioManager::friend_forcePlayAudioEventRTS(const AudioEventRTS* even
 			break;
 	}
 
-	// Heap-allocate a mutable copy: playAudioEvent takes ownership and will
-	// releaseAudioEventRTS it on completion. Matches the lifecycle that the
-	// base addAudioEvent uses at GameAudio.cpp:440.
-	AudioEventRTS* ev = MSGNEW("AudioEventRTS") AudioEventRTS(*eventToPlay);
+	// Pool-allocate a ref-counted copy matching GameAudio::addAudioEvent.
+	RefCountPtr<DynamicAudioEventRTS> ev;
+	ev.Assign_No_Add_Ref(newInstance(DynamicAudioEventRTS)(*eventToPlay));
 	ev->generateFilename();
 	ev->generatePlayInfo();
 
@@ -1342,7 +1330,7 @@ void OpenALAudioManager::audioDebugDisplay(DebugDisplayInterface* dd, void* /*us
 				pa->event->getEventName().str(),
 				static_cast<unsigned>(pa->source),
 				static_cast<unsigned>(state),
-				static_cast<float>(effectiveVolume(pa->event)),
+				static_cast<float>(effectiveVolume(pa->event.Peek())),
 				pa->positional ? 1 : 0,
 				pa->paused ? 1 : 0);
 			emit(buf);

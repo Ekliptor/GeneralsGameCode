@@ -19,4 +19,5 @@ target_sources(corei_wwdownload INTERFACE ${WWDOWNLOAD_SRC})
 target_link_libraries(corei_wwdownload INTERFACE
     core_wwcommon
     CURL::libcurl
+    $<$<BOOL:${WIN32}>:ws2_32>
 )

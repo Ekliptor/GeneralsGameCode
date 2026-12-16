@@ -22,13 +22,15 @@
 #include "StdAfx.h"
 #include "W3DView.h"
 #include "OpacityVectorDialog.h"
-#include "wwmath.h"
-#include "vector3.h"
-#include "sphereobj.h"
-#include "ringobj.h"
+#include "WWMath/wwmath.h"
+#include "WWMath/vector3.h"
+#include "WW3D2/sphereobj.h"
+#include "WW3D2/ringobj.h"
 #include "ColorBar.h"
-#include "euler.h"
-#include "matrix3.h"
+#include "WWMath/euler.h"
+#include "WWMath/matrix3.h"
+
+#include <Utility/algorithm_adapter.h>
 
 #ifdef RTS_DEBUG
 #define new DEBUG_NEW
@@ -51,7 +53,6 @@ OpacityVectorDialogClass::OpacityVectorDialogClass(CWnd* pParent /*=nullptr*/)
 	//{{AFX_DATA_INIT(OpacityVectorDialogClass)
 		// NOTE: the ClassWizard will add member initialization here
 	//}}AFX_DATA_INIT
-	return ;
 }
 
 
@@ -68,7 +69,6 @@ OpacityVectorDialogClass::DoDataExchange (CDataExchange* pDX)
 	DDX_Control(pDX, IDC_SLIDER_Z, m_SliderZ);
 	DDX_Control(pDX, IDC_SLIDER_Y, m_SliderY);
 	//}}AFX_DATA_MAP
-	return ;
 }
 
 
@@ -86,7 +86,7 @@ END_MESSAGE_MAP()
 //
 /////////////////////////////////////////////////////////////////////////////
 BOOL
-OpacityVectorDialogClass::OnInitDialog (void)
+OpacityVectorDialogClass::OnInitDialog ()
 {
 	CDialog::OnInitDialog();
 
@@ -108,10 +108,6 @@ OpacityVectorDialogClass::OnInitDialog (void)
 	//
 	m_SliderY.SetRange (0, 179);
 	m_SliderZ.SetRange (0, 179);
-
-	float log_test = ::log (8.0F);
-	float log_test2 = ::_logb (log_test);
-	float log_test3 = ::exp (log_test);
 
 	//
 	//	Convert the normalized vector to Euler angles...
@@ -182,11 +178,10 @@ OpacityVectorDialogClass::OnInitDialog (void)
 //
 /////////////////////////////////////////////////////////////////////////////
 void
-OpacityVectorDialogClass::OnOK (void)
+OpacityVectorDialogClass::OnOK ()
 {
 	m_Value = Update_Value ();
 	CDialog::OnOK ();
-	return ;
 }
 
 
@@ -196,10 +191,9 @@ OpacityVectorDialogClass::OnOK (void)
 //
 /////////////////////////////////////////////////////////////////////////////
 void
-OpacityVectorDialogClass::Update_Object (void)
+OpacityVectorDialogClass::Update_Object ()
 {
 	Update_Object (Update_Value ());
-	return ;
 }
 
 
@@ -209,7 +203,7 @@ OpacityVectorDialogClass::Update_Object (void)
 //
 /////////////////////////////////////////////////////////////////////////////
 AlphaVectorStruct
-OpacityVectorDialogClass::Update_Value (void)
+OpacityVectorDialogClass::Update_Value ()
 {
 	AlphaVectorStruct value;
 
@@ -228,8 +222,8 @@ OpacityVectorDialogClass::Update_Value (void)
 	value.angle = ::Build_Quaternion (rot_mat);
 
 	float percent = ::tan ((m_OpacityBar->Get_Selection_Pos () / 10.0F) * DEG_TO_RAD (84.5)) / 11.0F;
-	percent = min (1.0F, percent);
-	percent = max (0.0F, percent);
+	percent = std::min (percent, 1.0F);
+	percent = std::max (percent, 0.0F);
 
 	value.intensity = 10.0F * percent;
 	return value;
@@ -268,8 +262,6 @@ OpacityVectorDialogClass::Update_Object (const AlphaVectorStruct &value)
 			break;
 		}
 	}
-
-	return ;
 }
 
 
@@ -279,11 +271,10 @@ OpacityVectorDialogClass::Update_Object (const AlphaVectorStruct &value)
 //
 /////////////////////////////////////////////////////////////////////////////
 void
-OpacityVectorDialogClass::OnCancel (void)
+OpacityVectorDialogClass::OnCancel ()
 {
 	Update_Object (m_Value);
 	CDialog::OnCancel ();
-	return ;
 }
 
 
@@ -306,7 +297,6 @@ OpacityVectorDialogClass::OnHScroll
 	Update_Object ();
 
 	CDialog::OnHScroll(nSBCode, nPos, pScrollBar);
-	return ;
 }
 
 

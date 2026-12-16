@@ -49,12 +49,9 @@ void parseFactionObjectCreationList( INI *ini, void *instance, void *store, cons
 	info.m_ocl = nullptr;
 
 	const char *token = ini->getNextToken( ini->getSepsColon() );
-
 	if ( stricmp(token, "Faction") == 0 )
 	{
-		token = ini->getNextTokenOrNull( ini->getSepsColon() );
-		if (!token)	throw INI_INVALID_DATA;
-
+		token = ini->getNextToken( ini->getSepsColon() );
 		info.m_factionName = token;
 	}
 	else
@@ -212,7 +209,7 @@ UpdateSleepTime OCLUpdate::update()
 			// Loop through the list of faction ocls to find the matching faction that triggers the specific ocls
 			for (OCLUpdateModuleData::FactionOCLList::const_iterator it = data->m_factionOCL.begin(); it != data->m_factionOCL.end(); ++it)
 			{
-				OCLUpdateModuleData::FactionOCLInfo info = *it;
+				const OCLUpdateModuleData::FactionOCLInfo &info = *it;
 				if (playerFactionName == info.m_factionName)
 				{
 					ObjectCreationList::create( info.m_ocl, getObject(), &creationCoord, getObject()->getPosition(), getObject()->getOrientation() );

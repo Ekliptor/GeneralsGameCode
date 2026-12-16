@@ -22,7 +22,7 @@ typedef long HRESULT;
 #endif
 
 // Match bittype.h's existing DWORD definition (unsigned long, not uint32_t).
-#include "bittype.h"
+#include "WWLib/bittype.h"
 
 typedef int32_t     LONG;
 typedef unsigned int UINT;

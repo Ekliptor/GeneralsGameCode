@@ -60,7 +60,6 @@
 
 #include "Common/LocalFile.h"
 #include "Common/RAMFile.h"
-#include "Lib/BaseType.h"
 #include "Common/PerfTimer.h"
 
 
@@ -468,7 +467,7 @@ Int LocalFile::writeFormat( const WideChar* format, ... )
 Int LocalFile::writeChar( const Char* character )
 {
 	if ( write( character, sizeof(Char) ) == sizeof(Char) ) {
-		return (Int)(uintptr_t)character;
+		return (UnsignedByte)*character;
 	}
 
 	return EOF;
@@ -484,7 +483,7 @@ Int LocalFile::writeChar( const WideChar* character )
 	// WideChar platform width. See readWideChar above.
 	const uint16_t diskCh = static_cast<uint16_t>(*character);
 	if ( write( &diskCh, sizeof(diskCh) ) == sizeof(diskCh) ) {
-		return (Int)(uintptr_t)character;
+		return *character;
 	}
 
 	return WEOF;

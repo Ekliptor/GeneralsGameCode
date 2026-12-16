@@ -30,8 +30,6 @@
  *                                                                                             *
  *                    $Revision:: 7                                                           $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #pragma once
@@ -42,7 +40,7 @@
 #pragma warning (pop)
 #endif
 
-#include "always.h"
+#include "WWLib/always.h"
 
 
 // Forward declarations

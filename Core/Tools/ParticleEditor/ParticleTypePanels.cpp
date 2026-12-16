@@ -48,7 +48,7 @@ ParticlePanelParticle::ParticlePanelParticle(UINT nIDTemplate, CWnd* pParentWnd)
 
 }
 
-void ParticlePanelParticle::InitPanel( void )
+void ParticlePanelParticle::InitPanel()
 {
 	CFileFind finder;
 
@@ -81,7 +81,8 @@ void ParticlePanelParticle::performUpdate( IN Bool toUI )
 		return;
 	}
 
-	{ // update Particle parameters
+	{
+		// update Particle parameters
 		CComboBox *pWnd;
 
 		// first Xmin
@@ -121,7 +122,7 @@ ParticlePanelDrawable::ParticlePanelDrawable(UINT nIDTemplate, CWnd* pParentWnd)
 
 }
 
-void ParticlePanelDrawable::InitPanel( void )
+void ParticlePanelDrawable::InitPanel()
 {
 
 }
@@ -134,7 +135,8 @@ void ParticlePanelDrawable::performUpdate( IN Bool toUI )
 		return;
 	}
 
-	{ // update Drawable parameters
+	{
+		// update Drawable parameters
 		CComboBox *pWnd = (CComboBox*) GetDlgItem(IDC_PSEd_ParticleTypeDrawable);
 		if (pWnd) {
 			if (pWnd->GetCount() == 0) {
@@ -172,7 +174,7 @@ void ParticlePanelDrawable::OnParticleSystemEdit()
 	pParent->signalParticleSystemEdit();
 }
 
-void ParticlePanelDrawable::clearAllThingTemplates( void )
+void ParticlePanelDrawable::clearAllThingTemplates()
 {
 	CComboBox *pWnd = (CComboBox*) GetDlgItem(IDC_PSEd_ParticleTypeDrawable);
 	if (!pWnd) {
@@ -192,7 +194,7 @@ ParticlePanelStreak::ParticlePanelStreak(UINT nIDTemplate, CWnd* pParentWnd) : P
 
 }
 
-void ParticlePanelStreak::InitPanel( void )
+void ParticlePanelStreak::InitPanel()
 {
 	ParticlePanelParticle::InitPanel();
 }

@@ -1,11 +1,27 @@
 {
-    "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
-    "builtin-baseline": "b02e341c927f16d991edbd915d8ea43eac52096c",
-    "dependencies": [
-      "zlib",
-      "ffmpeg",
-      "openal-soft",
-      "sdl3",
-      "curl"
-    ]
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "builtin-baseline": "9e593bb18ea69cc5095e012465dcd675a822ed0d",
+  "dependencies": [
+    "zlib",
+    { "name": "icu", "platform": "!windows" },
+    "stb",
+    { "name": "ffmpeg", "platform": "!windows" },
+    { "name": "openal-soft", "platform": "!windows" },
+    { "name": "sdl3", "platform": "!windows" },
+    { "name": "curl", "platform": "!windows" }
+  ],
+  "features": {
+    "tracy": {
+      "description": "Enable Tracy profiling",
+      "dependencies": [ "tracy" ]
+    },
+    "ffmpeg": {
+      "description": "Use FFmpeg instead of Bink for video rendering",
+      "dependencies": [ "ffmpeg" ]
+    },
+    "tests": {
+      "description": "Link ICU into the unit tests to compare it with IcuLoader",
+      "dependencies": [ "icu" ]
+    }
   }
+}

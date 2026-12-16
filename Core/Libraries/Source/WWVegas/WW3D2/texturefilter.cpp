@@ -33,8 +33,6 @@
  *                    $Revision:: 1                                                          $*
  *                                                                                             *
  * 08/05/02 KM Texture filter class abstraction																			*
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "texturefilter.h"
@@ -44,6 +42,29 @@
 #include "IRenderBackend.h"
 #include "RenderBackendRuntime.h"
 #endif
+
+const char* const TextureFilterClass::TextureFilterModeString[] = {
+	"None",
+	"Point",
+	"Bilinear",
+	"Trilinear",
+	"Anisotropic"
+};
+static_assert(ARRAY_SIZE(TextureFilterClass::TextureFilterModeString) == TextureFilterClass::TEXTURE_FILTER_COUNT, "Incorrect array size");
+
+TextureFilterClass::TextureFilterMode TextureFilterClass::getTextureFilterMode(const char* str) {
+	for (int i = 0; i < TextureFilterClass::TEXTURE_FILTER_COUNT; ++i) {
+		if (stricmp(str, TextureFilterClass::TextureFilterModeString[i]) == 0) {
+			return (TextureFilterClass::TextureFilterMode)i;
+		}
+	}
+
+	return TextureFilterClass::TEXTURE_FILTER_NONE;
+}
+
+unsigned _MinTextureFilters[MAX_TEXTURE_STAGES][TextureFilterClass::FILTER_TYPE_COUNT];
+unsigned _MagTextureFilters[MAX_TEXTURE_STAGES][TextureFilterClass::FILTER_TYPE_COUNT];
+unsigned _MipMapFilters[MAX_TEXTURE_STAGES][TextureFilterClass::FILTER_TYPE_COUNT];
 
 // Phase 5h.25 — ctor is pure member-init, no DX8 API; moved above the guard
 // so TextureClass (which owns a Filter) can be constructed in bgfx mode.
@@ -107,7 +128,7 @@ void TextureFilterClass::Apply(unsigned int stage)
 //! Init filters (legacy)
 /*!
 */
-void TextureFilterClass::_Init_Filters(TextureFilterMode filter_type)
+void TextureFilterClass::_Init_Filters(TextureFilterMode texture_filter, AnisotropicFilterMode anisotropy_level)
 {
 	const D3DCAPS8& dx8caps=DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps();
 
@@ -128,8 +149,7 @@ void TextureFilterClass::_Init_Filters(TextureFilterMode filter_type)
 
 	// TheSuperHackers @feature Mauller 08/03/2026 Add full support for all texture filtering modes;
 	// None, Point, Bilinear, Trilinear, Anisotropic.
-	BOOL FilterSupported = false;
-	switch (filter_type) {
+	switch (texture_filter) {
 
 	default:
 		// TheSuperHackers @info if we have an invalid filter_type, set the filtering to none
@@ -160,15 +180,17 @@ void TextureFilterClass::_Init_Filters(TextureFilterMode filter_type)
 
 	case TEXTURE_FILTER_BILINEAR:
 
-		FilterSupported = (dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MINFLINEAR) &&
-			(dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MAGFLINEAR);
-
-		if (FilterSupported) {
+		if (dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MINFLINEAR) {
 			_MinTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_LINEAR;
-			_MagTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_LINEAR;
 		}
 		else {
 			_MinTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_POINT;
+		}
+
+		if (dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MAGFLINEAR) {
+			_MagTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_LINEAR;
+		}
+		else {
 			_MagTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_POINT;
 		}
 
@@ -177,15 +199,17 @@ void TextureFilterClass::_Init_Filters(TextureFilterMode filter_type)
 
 	case TEXTURE_FILTER_TRILINEAR:
 
-		FilterSupported = (dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MINFLINEAR) &&
-			(dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MAGFLINEAR);
-
-		if (FilterSupported) {
+		if (dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MINFLINEAR) {
 			_MinTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_LINEAR;
-			_MagTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_LINEAR;
 		}
 		else {
 			_MinTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_POINT;
+		}
+
+		if (dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MAGFLINEAR) {
+			_MagTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_LINEAR;
+		}
+		else {
 			_MagTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_POINT;
 		}
 
@@ -201,18 +225,28 @@ void TextureFilterClass::_Init_Filters(TextureFilterMode filter_type)
 
 	case TEXTURE_FILTER_ANISOTROPIC:
 
-		FilterSupported = (dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MAGFANISOTROPIC) &&
-			(dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC);
+		if (dx8caps.TextureFilterCaps & (D3DPTFILTERCAPS_MINFANISOTROPIC | D3DPTFILTERCAPS_MAGFANISOTROPIC)) {
+			// Set the Anisotropic filtering level for all stages
+			_Set_Max_Anisotropy(anisotropy_level);
+		}
 
-		if (FilterSupported) {
+		if (dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC) {
 			_MinTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_ANISOTROPIC;
-			_MagTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_ANISOTROPIC;
-
-			// Set the Anisotropic filtering level for all stages - 2X by default
-			_Set_Max_Anisotropy(TEXTURE_FILTER_ANISOTROPIC_2X);
+		}
+		else if (dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MINFLINEAR) {
+			_MinTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_LINEAR;
 		}
 		else {
 			_MinTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_POINT;
+		}
+
+		if (dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MAGFANISOTROPIC) {
+			_MagTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_ANISOTROPIC;
+		}
+		else if (dx8caps.TextureFilterCaps & D3DPTFILTERCAPS_MAGFLINEAR) {
+			_MagTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_LINEAR;
+		}
+		else {
 			_MagTextureFilters[0][FILTER_TYPE_BEST]=D3DTEXF_POINT;
 		}
 
@@ -393,10 +427,11 @@ void TextureFilterClass::Apply(unsigned int stage)
 	backend->Set_Sampler_State(stage, desc);
 }
 
-void TextureFilterClass::_Init_Filters(TextureFilterMode /*filter_type*/)
+void TextureFilterClass::_Init_Filters(TextureFilterMode /*texture_filter*/, AnisotropicFilterMode anisotropy_level)
 {
 	// bgfx picks sampler state per-draw from `SamplerStateDesc` rather than
-	// from a global caps-derived table — nothing to initialize here.
+	// from a global caps-derived table; record the default anisotropy level.
+	_Set_Max_Anisotropy(anisotropy_level);
 }
 
 void TextureFilterClass::_Set_Max_Anisotropy(AnisotropicFilterMode mode)

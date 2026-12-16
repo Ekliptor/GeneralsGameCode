@@ -30,8 +30,6 @@
  *                                                                                             *
  *                    $Revision:: 1                                                           $*
  *                                                                                             *
- *---------------------------------------------------------------------------------------------*
- * Functions:                                                                                  *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "listenerhandle.h"
@@ -45,7 +43,6 @@
 //////////////////////////////////////////////////////////////////////
 ListenerHandleClass::ListenerHandleClass ()
 {
-	return ;
 }
 
 
@@ -56,5 +53,4 @@ ListenerHandleClass::ListenerHandleClass ()
 //////////////////////////////////////////////////////////////////////
 ListenerHandleClass::~ListenerHandleClass ()
 {
-	return ;
 }

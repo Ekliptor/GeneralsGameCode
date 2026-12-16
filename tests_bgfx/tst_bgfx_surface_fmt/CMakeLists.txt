@@ -42,7 +42,7 @@ target_link_libraries(tst_bgfx_surface_fmt PRIVATE
 target_compile_definitions(tst_bgfx_surface_fmt PRIVATE RTS_RENDERER_BGFX=1)
 
 if(MSVC)
-    target_compile_options(tst_bgfx_surface_fmt PRIVATE /FI"Utility/CppMacros.h")
+    target_compile_options(tst_bgfx_surface_fmt PRIVATE /FI"Precompiled/CppMacros.h")
 else()
-    target_compile_options(tst_bgfx_surface_fmt PRIVATE -include Utility/CppMacros.h)
+    target_compile_options(tst_bgfx_surface_fmt PRIVATE -include Precompiled/CppMacros.h)
 endif()

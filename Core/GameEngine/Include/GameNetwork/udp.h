@@ -29,8 +29,6 @@
 #include <io.h>
 #endif
 
-#include "Lib/BaseType.h"
-
 #define DEFAULT_PROTOCOL 0
 
 //#include "wlib/wstypes.h"

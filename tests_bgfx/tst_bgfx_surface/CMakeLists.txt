@@ -51,7 +51,7 @@ target_compile_definitions(tst_bgfx_surface PRIVATE RTS_RENDERER_BGFX=1)
 # WWLib headers (STLUtils.h, always.h). The ww3d2 lib gets this via PCH; test
 # TUs have to ask for it explicitly.
 if(MSVC)
-    target_compile_options(tst_bgfx_surface PRIVATE /FI"Utility/CppMacros.h")
+    target_compile_options(tst_bgfx_surface PRIVATE /FI"Precompiled/CppMacros.h")
 else()
-    target_compile_options(tst_bgfx_surface PRIVATE -include Utility/CppMacros.h)
+    target_compile_options(tst_bgfx_surface PRIVATE -include Precompiled/CppMacros.h)
 endif()

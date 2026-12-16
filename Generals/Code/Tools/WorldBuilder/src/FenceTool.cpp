@@ -37,7 +37,7 @@
 //
 	enum {MAX_OBJECTS = 200};
 /// Constructor
-FenceTool::FenceTool(void) :
+FenceTool::FenceTool() :
 	Tool(ID_FENCE_TOOL, IDC_FENCE),
 		m_mapObjectList(nullptr),
 		m_objectCount(1)
@@ -47,7 +47,7 @@ FenceTool::FenceTool(void) :
 }
 
 /// Destructor
-FenceTool::~FenceTool(void)
+FenceTool::~FenceTool()
 {
 	deleteInstance(m_mapObjectList);
 	m_mapObjectList = nullptr;
@@ -176,7 +176,8 @@ void FenceTool::mouseMoved(TTrackingMode m, CPoint viewPt, WbView* pView, CWorld
 	Coord3D loc = cpt;
 	pView->snapPoint(&loc);
 	Real angle =  0 ;
-	if (m == TRACK_L) {	// Mouse is down, so fence.
+	if (m == TRACK_L) {
+		// Mouse is down, so fence.
 		p3View->setObjTracking(nullptr, loc, angle, false);
 		updateMapObjectList(m_downPt3d,loc, pView, pDoc, false);
 		return;

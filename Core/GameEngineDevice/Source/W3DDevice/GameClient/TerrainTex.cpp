@@ -844,7 +844,7 @@ void LightMapTerrainTextureClass::Apply(unsigned int stage)
 
 	Matrix4x4 inv = curView.Inverse();
 
-	Matrix4x4 scale = Matrix4x4::Make_Scale(STRETCH_FACTOR, STRETCH_FACTOR, 1);
+	Matrix4x4 scale = Matrix4x4::Make_Row_Scale(STRETCH_FACTOR, STRETCH_FACTOR, 1);
 	inv = inv * scale;
 	if (stage==0) {
 		DX8Wrapper::_Set_DX8_Transform(D3DTS_TEXTURE0, inv);
@@ -1151,7 +1151,7 @@ void CloudMapTerrainTextureClass::Apply(unsigned int stage)
 
 	Matrix4x4 inv = curView.Inverse();
 
-	Matrix4x4 scale = Matrix4x4::Make_Scale(STRETCH_FACTOR, STRETCH_FACTOR, 1);
+	Matrix4x4 scale = Matrix4x4::Make_Row_Scale(STRETCH_FACTOR, STRETCH_FACTOR, 1);
 	inv = inv * scale;
 	Matrix4x4 offset;
 
@@ -1167,7 +1167,7 @@ void CloudMapTerrainTextureClass::Apply(unsigned int stage)
 	if (m_yOffset < -1) m_yOffset += 1;
 
 
-	offset = Matrix4x4::Make_Translation(m_xOffset, m_yOffset, 0);
+	offset = Matrix4x4::Make_Row_Translation(m_xOffset, m_yOffset, 0);
 
 	inv = inv * offset;
 

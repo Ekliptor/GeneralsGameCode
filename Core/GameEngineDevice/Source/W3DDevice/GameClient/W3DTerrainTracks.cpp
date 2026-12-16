@@ -50,13 +50,13 @@
 #include "Common/PerfTimer.h"
 #include "Common/GlobalData.h"
 #include "Common/Debug.h"
-#include "texture.h"
-#include "colmath.h"
-#include "coltest.h"
-#include "rinfo.h"
-#include "camera.h"
-#include "assetmgr.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/texture.h"
+#include "WWMath/colmath.h"
+#include "WW3D2/coltest.h"
+#include "WW3D2/rinfo.h"
+#include "WW3D2/camera.h"
+#include "WW3D2/assetmgr.h"
+#include "WW3D2/Renderer.h"
 #include "WW3D2/scene.h"
 #ifndef RTS_RENDERER_DX8
 #include "WW3D2/IRenderBackend.h"
@@ -103,7 +103,8 @@ TerrainTracksRenderObjClass::TerrainTracksRenderObjClass()
 /** WW3D method that returns object bounding sphere used in frustum culling*/
 //=============================================================================
 void TerrainTracksRenderObjClass::Get_Obj_Space_Bounding_Sphere(SphereClass & sphere) const
-{	/// @todo: Add code to cull track marks to screen by constantly updating bounding volumes
+{
+	/// @todo: Add code to cull track marks to screen by constantly updating bounding volumes
 	sphere=m_boundingSphere;
 }
 
@@ -191,12 +192,14 @@ void TerrainTracksRenderObjClass::addCapEdgeToTrack(Real x, Real y)
 	/// @todo: Have object pass its height and orientation so we can remove extra calls.
 
 	if (m_haveCap)
-	{	//we already have a cap or there are no segments to cap
+	{
+		//we already have a cap or there are no segments to cap
 		return;
 	}
 
 	if (m_activeEdgeCount == 1)
-	{	//if we only have one edge, then it must be the current anchor edge.
+	{
+		//if we only have one edge, then it must be the current anchor edge.
 		//since achnors are caps, there is not point in adding another.
 		m_haveCap=TRUE;
 		m_haveAnchor=false;	//recreate a new anchor when track resumes.
@@ -226,7 +229,8 @@ void TerrainTracksRenderObjClass::addCapEdgeToTrack(Real x, Real y)
 
 	//avoid sqrt() by checking distance squared since last track mark
 	if (vDir.Length2() < sqr(m_length))
-	{	//not far enough from anchor to add track
+	{
+		//not far enough from anchor to add track
 		//since this is a  cap, we'll force the previous segment to transparent
 		Int lastAddedEdge=m_topIndex-1;
 		if (lastAddedEdge < 0)
@@ -238,7 +242,8 @@ void TerrainTracksRenderObjClass::addCapEdgeToTrack(Real x, Real y)
 	}
 
 	if (m_activeEdgeCount >= maxEdgeCount)
-	{	//no more room in buffer so release oldest edge
+	{
+		//no more room in buffer so release oldest edge
 		m_bottomIndex++;
 		m_activeEdgeCount--;
 
@@ -313,7 +318,8 @@ void TerrainTracksRenderObjClass::addEdgeToTrack(Real x, Real y)
 	/// @todo: Have object pass its height and orientation so we can remove extra calls.
 
 	if (!m_haveAnchor)
-	{	//no anchor yet, make this point an anchor.
+	{
+		//no anchor yet, make this point an anchor.
 		PathfindLayerEnum objectLayer;
 		if (m_ownerDrawable && (objectLayer=m_ownerDrawable->getObject()->getLayer()) != LAYER_GROUND)
 			m_lastAnchor=Vector3(x,y,TheTerrainLogic->getLayerHeight(x,y,objectLayer)+BRIDGE_OFFSET_FACTOR);
@@ -355,7 +361,8 @@ void TerrainTracksRenderObjClass::addEdgeToTrack(Real x, Real y)
 	Int maxEdgeCount=TheTerrainTracksRenderObjClassSystem->m_maxTankTrackEdges;
 
 	if (m_activeEdgeCount >= maxEdgeCount)
-	{	//no more room in buffer so release oldest edge
+	{
+		//no more room in buffer so release oldest edge
 		m_bottomIndex++;
 		m_activeEdgeCount--;
 
@@ -428,7 +435,8 @@ void TerrainTracksRenderObjClass::addEdgeToTrack(Real x, Real y)
 */
 //=============================================================================
 void TerrainTracksRenderObjClass::Render(RenderInfoClass & rinfo)
-{	///@todo: After adding track mark visibility tests, add visible marks to another list.
+{
+	///@todo: After adding track mark visibility tests, add visible marks to another list.
 	if (TheGlobalData->m_makeTrackMarks && m_activeEdgeCount >= 2)
 		TheTerrainTracksRenderObjClassSystem->m_edgesToFlush += m_activeEdgeCount;
 }
@@ -446,7 +454,8 @@ static Real computeTrackSpacing(RenderObjClass *renderObj)
 	Int rightTrack;
 
 	if ((leftTrack=renderObj->Get_Bone_Index( "TREADFX01" )) != 0 && (rightTrack=renderObj->Get_Bone_Index( "TREADFX02" )) != 0)
-	{	//both bones found, determine distance between them.
+	{
+		//both bones found, determine distance between them.
 		Vector3 leftPos,rightPos;
 		leftPos=renderObj->Get_Bone_Transform( leftTrack ).Get_Translation();
 		rightPos=renderObj->Get_Bone_Transform( rightTrack ).Get_Translation();
@@ -773,7 +782,8 @@ void TerrainTracksRenderObjClassSystem::update()
 			}
 
 			if (iDiff == 0.0f)
-			{	//this edge was invisible, we can remove it
+			{
+				//this edge was invisible, we can remove it
 				mod->m_bottomIndex++;
 				mod->m_activeEdgeCount--;
 
@@ -866,7 +876,8 @@ Try improving the fit to vertical surfaces like cliffs.
 					distanceFade=1.0f;
 
 					if ((mod->m_activeEdgeCount -1 -i) >= m_maxTankTrackOpaqueEdges)// && i < (MAX_PER_TRACK_EDGE_COUNT-FORCE_FADE_AT_EDGE))
-					{	//we're getting close to the limit on the number of track pieces allowed
+					{
+						//we're getting close to the limit on the number of track pieces allowed
 						//so force it to fade out.
 						distanceFade=1.0f-(float)((mod->m_activeEdgeCount -i)-m_maxTankTrackOpaqueEdges)/numFadedEdges;
 					}
@@ -906,25 +917,25 @@ Try improving the fit to vertical surfaces like cliffs.
 	if (m_edgesToFlush >= 2)
 	{
 		ShaderClass::Invalidate();
-		DX8Wrapper::Set_Material(m_vertexMaterialClass);
-		DX8Wrapper::Set_Shader(m_shaderClass);
-		DX8Wrapper::Set_Index_Buffer(m_indexBuffer,0);
-		DX8Wrapper::Set_Vertex_Buffer(m_vertexBuffer);
+		Renderer::Set_Material(m_vertexMaterialClass);
+		Renderer::Set_Shader(m_shaderClass);
+		Renderer::Set_Index_Buffer(m_indexBuffer,0);
+		Renderer::Set_Vertex_Buffer(m_vertexBuffer);
 
 		trackStartIndex=0;
 		mod=m_usedModules;
-		DX8Wrapper::Set_Transform(D3DTS_WORLD,mod->Transform);
+		Renderer::Set_Transform(RenderTransform_World,mod->Transform);
 		while (mod)
 		{
 			if (mod->m_activeEdgeCount >= 2 && mod->Is_Really_Visible())
 			{
-				DX8Wrapper::Set_Texture(0,mod->m_stageZeroTexture);
-				DX8Wrapper::Set_Index_Buffer_Index_Offset(trackStartIndex);
+				Renderer::Set_Texture(0,mod->m_stageZeroTexture);
+				Renderer::Set_Index_Buffer_Index_Offset(trackStartIndex);
 #ifndef RTS_RENDERER_DX8
 				if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
 					b->Set_Source_Tag(IRenderBackend::kSrcTracks);
 #endif
-				DX8Wrapper::Draw_Triangles(	0,(mod->m_activeEdgeCount-1)*2, 0, mod->m_activeEdgeCount*2);
+				Renderer::Draw_Triangles(	0,(mod->m_activeEdgeCount-1)*2, 0, mod->m_activeEdgeCount*2);
 
 				trackStartIndex += mod->m_activeEdgeCount*2;
 			}

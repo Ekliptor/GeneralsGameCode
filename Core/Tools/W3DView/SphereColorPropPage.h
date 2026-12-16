@@ -22,7 +22,7 @@
 //
 
 #include "resource.h"
-#include "sphereobj.h"
+#include "WW3D2/sphereobj.h"
 #include "ColorBar.h"
 
 /////////////////////////////////////////////////////////////////////////////
@@ -37,7 +37,7 @@ class SphereColorPropPageClass : public CPropertyPage
 // Construction
 public:
 	SphereColorPropPageClass (SphereRenderObjClass *sphere = nullptr);
-	~SphereColorPropPageClass ();
+	~SphereColorPropPageClass () override;
 
 // Dialog Data
 	//{{AFX_DATA(SphereColorPropPageClass)
@@ -51,18 +51,18 @@ public:
 	// ClassWizard generate virtual function overrides
 	//{{AFX_VIRTUAL(SphereColorPropPageClass)
 	public:
-	virtual BOOL OnApply();
-	virtual void OnCancel();
+	virtual BOOL OnApply() override;
+	virtual void OnCancel() override;
 	protected:
-	virtual void DoDataExchange(CDataExchange* pDX);    // DDX/DDV support
-	virtual BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult);
+	virtual void DoDataExchange(CDataExchange* pDX) override;    // DDX/DDV support
+	virtual BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult) override;
 	//}}AFX_VIRTUAL
 
 // Implementation
 protected:
 	// Generated message map functions
 	//{{AFX_MSG(SphereColorPropPageClass)
-	virtual BOOL OnInitDialog();
+	virtual BOOL OnInitDialog() override;
 	afx_msg void OnDestroy();
 	afx_msg void OnOpacityVectorCheck();
 	afx_msg void OnInvertVectorCheck();
@@ -80,20 +80,20 @@ public:
 	//	Inline accessors
 	//
 
-	SphereRenderObjClass *		Get_Sphere (void) const							{ return m_RenderObj; }
+	SphereRenderObjClass *		Get_Sphere () const							{ return m_RenderObj; }
 	void								Set_Sphere (SphereRenderObjClass *sphere)	{ m_RenderObj = sphere; Initialize (); }
-	bool								Is_Data_Valid (void) const						{ return m_bValid; }
+	bool								Is_Data_Valid () const						{ return m_bValid; }
 
 protected:
 
 	/////////////////////////////////////////////////////////
 	//	Protected methods
 	/////////////////////////////////////////////////////////
-	void				Initialize (void);
-	void				Update_Colors (void);
-	void				Update_Opacities (void);
-	void				Update_Vectors (void);
-	void				Update_Vector_Bar_Enabled_Status (void);
+	void				Initialize ();
+	void				Update_Colors ();
+	void				Update_Opacities ();
+	void				Update_Vectors ();
+	void				Update_Vector_Bar_Enabled_Status ();
 
 private:
 

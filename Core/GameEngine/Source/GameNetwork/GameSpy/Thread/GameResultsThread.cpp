@@ -33,8 +33,8 @@
 #include "GameNetwork/GameSpy/GameResultsThread.h"
 #include "GameNetwork/NetworkInit.h"
 #include "GameNetwork/networkutil.h"
-#include "mutex.h"
-#include "thread.h"
+#include "WWLib/mutex.h"
+#include "WWLib/thread.h"
 
 #include "Common/SubsystemInterface.h"
 

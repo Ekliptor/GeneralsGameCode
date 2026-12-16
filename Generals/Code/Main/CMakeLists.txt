@@ -8,17 +8,21 @@ else()
     add_executable(g_generals)
 endif()
 
-# Use a binary name that doesn't conflict with original game.
-if("${CMAKE_SYSTEM}" MATCHES "Windows")
-    set_target_properties(g_generals PROPERTIES OUTPUT_NAME "generalsv${RTS_BUILD_OUTPUT_SUFFIX}")
-else()
-    set_target_properties(g_generals PROPERTIES OUTPUT_NAME "generalsv${RTS_BUILD_OUTPUT_SUFFIX}")
+# RTS.RC is compiled only with MSVC, see below. Other compilers get the generated FileInfo.rc on its own.
+if(MSVC)
+    set(rts_rc_file RC_FILE RTS.RC)
 endif()
 
+# Use a binary name that doesn't conflict with original game.
+set_target_file_info(g_generals
+    OUTPUT_NAME generalsv
+    OUTPUT_SUFFIX
+    DESCRIPTION "Game App"
+    ${rts_rc_file}
+    VERSION_HEADERS
+)
+
 target_link_libraries(g_generals PRIVATE
-    core_debug
-    core_profile
-    g_gameengine
     g_gameenginedevice
     gi_always
 )
@@ -30,57 +34,18 @@ endif()
 if(RTS_PLATFORM_LOWER STREQUAL "win32")
     target_link_libraries(g_generals PRIVATE dinput8 dxguid)
 endif()
-if(RTS_AUDIO_LOWER STREQUAL "miles")
-    target_link_libraries(g_generals PRIVATE milesstub)
-endif()
-if(RTS_VIDEO_LOWER STREQUAL "bink")
-    target_link_libraries(g_generals PRIVATE binkstub)
-endif()
 if(WIN32)
     target_link_libraries(g_generals PRIVATE comctl32 imm32 vfw32 winmm)
 endif()
 if(RTS_RENDERER_LOWER STREQUAL "bgfx")
     target_link_libraries(g_generals PRIVATE corei_bgfx)
 endif()
-
-# TODO Originally referred to build host and user, replace with git info perhaps?
-file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/GeneratedVersion.h
-"#pragma once
-
-#define VERSION_LOCALBUILDNUM 0
-#define VERSION_BUILDUSER \"\"
-#define VERSION_BUILDLOC \"\"
-"
-)
-
-# Based on original binary values for these variables.
-if (IS_VS6_BUILD)
-file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/BuildVersion.h
-"#pragma once
-
-#define VERSION_MAJOR 1
-#define VERSION_MINOR 7
-#define VERSION_BUILDNUM 601
-"
-)
-else()
-file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/BuildVersion.h
-"#pragma once
-
-#define VERSION_MAJOR 1
-#define VERSION_MINOR 8
-#define VERSION_BUILDNUM 601
-"
-)
-endif()
-
 if(MSVC)
     target_link_options(g_generals PRIVATE "/NODEFAULTLIB:libci.lib")
 endif()
 
 target_include_directories(g_generals PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_BINARY_DIR}/Code/Libraries
 )
 
@@ -96,7 +61,7 @@ else()
     )
 endif()
 
-# RC files are optional for MinGW builds
+# RTS.RC is optional for MinGW builds
 # Icon: LoadIcon() handles missing resource gracefully (uses default system icon)
 # Manifest: DPI awareness metadata (nice to have but not essential)
 # TYPELIB: Broken (0 bytes) and causes windres memory exhaustion errors

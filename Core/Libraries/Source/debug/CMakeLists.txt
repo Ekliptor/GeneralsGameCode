@@ -1,9 +1,13 @@
 set(DEBUG_SRC
+    "Include/rtsdebug/debug_cmd.h"
+    "Include/rtsdebug/debug_debug.h"
+    "Include/rtsdebug/debug_doc.h"
+    "Include/rtsdebug/debug_io.h"
+    "Include/rtsdebug/debug_macro.h"
+    "Include/rtsdebug/debug_stack.h"
+    "Include/rtsdebug/debug.h"
     "debug_cmd.cpp"
-    "debug_cmd.h"
     "debug_debug.cpp"
-    "debug_debug.h"
-    "debug_doc.h"
     "debug_except.cpp"
     "debug_getdefaultcommands.cpp"
     "debug_internal.cpp"
@@ -11,11 +15,7 @@ set(DEBUG_SRC
     "debug_io_flat.cpp"
     "debug_io_net.cpp"
     "debug_io_ods.cpp"
-    "debug_io.h"
-    "debug_macro.h"
     "debug_stack.cpp"
-    "debug_stack.h"
-    "debug.h"
     "internal_except.h"
     "internal_io.h"
     "internal.h"
@@ -25,13 +25,13 @@ add_library(core_debug STATIC)
 
 target_sources(core_debug PRIVATE ${DEBUG_SRC})
 
-target_include_directories(core_debug INTERFACE
-    ${CMAKE_CURRENT_SOURCE_DIR}
+target_include_directories(core_debug PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/Include
 )
 
 set(DEBUG_PCH_HEADERS
-    [["Utility/CppMacros.h"]] # Must be first, to be removed when abandoning VC6
-    "debug.h"
+    [["Precompiled/precompiled.h"]] # Must be first
+    "Include/rtsdebug/debug.h"
     "internal.h"
     "internal_except.h"
     "internal_io.h"
@@ -42,7 +42,8 @@ endif()
 target_precompile_headers(core_debug PRIVATE ${DEBUG_PCH_HEADERS})
 
 target_link_libraries(core_debug PRIVATE
-    core_utility
-    core_wwcommon
-    corei_always
+    depsi_always # Gives force included headers. Link early.
+    core_config
+    deps_utility
+    stlport
 )

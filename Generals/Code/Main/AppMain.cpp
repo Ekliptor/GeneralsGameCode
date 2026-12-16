@@ -39,6 +39,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <crtdbg.h>
+#else
+#include "osdep.h"
 #endif
 
 #include "Lib/BaseType.h"
@@ -83,7 +85,7 @@ namespace
 
 	// Critical sections used by string/memory subsystems. Same allocation
 	// pattern as WinMain.cpp:751 — file-scope statics tied to TheXXXCriticalSection.
-	CriticalSection critSec1, critSec2, critSec3, critSec4, critSec5;
+	CriticalSection critSec1, critSec2, critSec3, critSec4;
 }
 
 GameEngine *CreateGameEngine()
@@ -104,11 +106,10 @@ int main(int argc, char *argv[])
 		TheUnicodeStringCriticalSection = &critSec2;
 		TheDmaCriticalSection = &critSec3;
 		TheMemoryPoolCriticalSection = &critSec4;
-		TheDebugLogCriticalSection = &critSec5;
 
 		initMemoryManager();
 
-#ifdef RTS_DEBUG
+#if defined(RTS_DEBUG) && defined(_MSC_VER)
 		int tmpFlag = _CrtSetDbgFlag(_CRTDBG_REPORT_FLAG);
 		tmpFlag |= (_CRTDBG_LEAK_CHECK_DF | _CRTDBG_ALLOC_MEM_DF);
 		tmpFlag &= ~_CRTDBG_CHECK_CRT_DF;
