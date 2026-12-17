@@ -60,6 +60,11 @@ public:
 	// `light == nullptr` disables the slot.
 	virtual void Set_Light(unsigned index, const LightDesc* light) = 0;
 
+	// Full RGB scene-global ambient (mirrors D3DRS_AMBIENT / LightEnvironment).
+	// When never called, backends fall back to slot 0's scalar `ambient` so
+	// standalone tests remain compatible.
+	virtual void Set_Scene_Ambient(const float /*rgb*/[3]) {}
+
 	// Texture management (Phase 5i). Handles are opaque `uintptr_t`s that
 	// survive until `Destroy_Texture` or `Shutdown`. A handle of 0 is the
 	// null / unbound sentinel — `Set_Texture(stage, 0)` drops to the
@@ -127,6 +132,11 @@ public:
 	// reconcile their ctor-time "I want mips" preference with what the file
 	// on disk actually provided.
 	virtual uint8_t Texture_Mip_Count(uintptr_t handle) = 0;
+	virtual void Get_Texture_Size(uintptr_t /*handle*/, uint16_t& outW, uint16_t& outH)
+	{
+		outW = 0;
+		outH = 0;
+	}
 
 	// Phase 5h.34 — per-stage sampler state (filter + address mode +
 	// anisotropy). Cached inside the backend and applied on the next
@@ -194,7 +204,7 @@ public:
 	// backbuffer capture path). DX8 impls can leave this as the default
 	// no-op stub — the W3DDisplay DX8 path captures via surface lock
 	// directly.
-	virtual bool Request_Back_Buffer_Screenshot(const char* /*path*/) { return false; }
+	virtual bool Request_Back_Buffer_Screenshot(const char* /*path*/, int /*jpegQuality*/ = 90) { return false; }
 
 	// Phase 5m — fire-and-forget per-frame draw. `verts` + `indices` are
 	// copied into backend-owned transient buffers that live for the current
@@ -228,6 +238,13 @@ public:
 	// ignore it.
 	virtual void Set_Terrain_Cloud_Params(float /*xOffset*/, float /*yOffset*/,
 	                                      float /*stretch*/) {}
+
+	// World-space fog-of-war / shroud overlay for 3D scene shaders.
+	// Shroud UV = (worldPos.xy + (offsetX, offsetY)) * (invW, invH).
+	// Passing texHandle == 0 disables shroud modulation (identity 1.0).
+	virtual void Set_Shroud_Params(uintptr_t /*texHandle*/,
+	                               float /*offsetX*/, float /*offsetY*/,
+	                               float /*invW*/, float /*invH*/) {}
 
 	// Resolution accessors. Backbuffer size is in real pixels; logical
 	// resolution is the game's design space (typically 800×600). Default

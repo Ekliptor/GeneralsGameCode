@@ -147,15 +147,15 @@ static UnsignedByte scancodeToDIK(SDL_Scancode sc)
 		case SDL_SCANCODE_KP_0:          return 0x52;
 		case SDL_SCANCODE_KP_PERIOD:     return 0x53;
 
-		// Modifiers.
+		// Modifiers. LGUI/RGUI (macOS Cmd / Windows key) have no KeyDefType
+		// entries in KeyDefs.h; leave them unmapped so Keyboard::checkKeyRepeat
+		// does not spam unknown codes or leave stuck modifiers.
 		case SDL_SCANCODE_LCTRL:  return 0x1D;
 		case SDL_SCANCODE_LSHIFT: return 0x2A;
 		case SDL_SCANCODE_LALT:   return 0x38;
-		case SDL_SCANCODE_LGUI:   return 0xDB; // DIK_LWIN
 		case SDL_SCANCODE_RCTRL:  return 0x9D;
 		case SDL_SCANCODE_RSHIFT: return 0x36;
 		case SDL_SCANCODE_RALT:   return 0xB8;
-		case SDL_SCANCODE_RGUI:   return 0xDC;
 
 		// Extras.
 		case SDL_SCANCODE_NONUSBACKSLASH: return 0x56; // DIK_OEM_102
@@ -196,15 +196,23 @@ void SDLKeyboard::reset()
 	Keyboard::reset();
 }
 
+void SDLKeyboard::resetKeys()
+{
+	std::memset(m_events, 0, sizeof(m_events));
+	m_nextFreeIndex = 0;
+	m_nextGetIndex = 0;
+	Keyboard::resetKeys();
+}
+
 void SDLKeyboard::update()
 {
-	// Keep CapsLock modifier synchronized with the OS state (macOS emits
-	// toggle-edge CapsLock transitions that can drift across focus boundaries).
+	Keyboard::update();
+	// Sync CapsLock modifier AFTER Keyboard::update() processes any KEY_CAPS
+	// edge so pressing CapsLock does not double-toggle on that frame.
 	if ((SDL_GetModState() & SDL_KMOD_CAPS) != 0)
 		m_modifiers |= KEY_STATE_CAPSLOCK;
 	else
 		m_modifiers &= ~KEY_STATE_CAPSLOCK;
-	Keyboard::update();
 }
 
 Bool SDLKeyboard::getCapsState()
@@ -222,15 +230,24 @@ void SDLKeyboard::pushEvent(const SDL_Event &event)
 	if (event.key.repeat)
 		return;
 
+	// Suppress Cmd+Tab (macOS app switch) so it never leaks an in-game KEY_TAB.
+	if (event.key.scancode == SDL_SCANCODE_TAB && (event.key.mod & SDL_KMOD_GUI) != 0)
+		return;
+
 	const UnsignedByte dik = scancodeToDIK(event.key.scancode);
 	if (dik == KEY_NONE)
 		return;
 
 	KeyboardIO &slot = m_events[m_nextFreeIndex];
-	// Buffer full — oldest slot still has data; drop this event rather than
-	// overwrite a pending record.
 	if (slot.key != KEY_NONE)
-		return;
+	{
+		// Buffer full: never drop a KEY_UP (doing so leaves a key stuck down).
+		// Drop the oldest queued event to make room at the tail.
+		if (event.type != SDL_EVENT_KEY_UP)
+			return;
+		m_events[m_nextGetIndex].key = KEY_NONE;
+		m_nextGetIndex = (m_nextGetIndex + 1) % EVENT_QUEUE_SIZE;
+	}
 
 	slot.key = dik;
 	slot.state = (event.type == SDL_EVENT_KEY_DOWN) ? KEY_STATE_DOWN : KEY_STATE_UP;

@@ -2744,9 +2744,23 @@ Int W3DShaderManager::setShader(ShaderTypes shader, Int pass)
 			    stretch);
 		}
 	}
-	else if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
+	else
 	{
-		b->Set_Terrain_Pass_Active(false);
+		if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
+			b->Set_Terrain_Pass_Active(false);
+
+		const bool isRoadShader =
+		    shader == ST_ROAD_BASE ||
+		    shader == ST_ROAD_BASE_NOISE1 ||
+		    shader == ST_ROAD_BASE_NOISE2 ||
+		    shader == ST_ROAD_BASE_NOISE12;
+		if (isRoadShader)
+		{
+			DX8Wrapper::Set_Texture(1, nullptr);
+			DX8Wrapper::Set_Texture(2, nullptr);
+			DX8Wrapper::Set_Texture(3, nullptr);
+			DX8Wrapper::Set_Shader(ShaderClass::_PresetAlphaShader);
+		}
 	}
 	return TRUE;
 #else
@@ -2779,6 +2793,7 @@ void W3DShaderManager::resetShader(ShaderTypes shader)
 	DX8Wrapper::Set_Texture(1, nullptr);
 	DX8Wrapper::Set_Texture(2, nullptr);
 	DX8Wrapper::Set_Texture(3, nullptr);
+	ShaderClass::Invalidate();
 	m_currentShader = ST_INVALID;
 	return;
 #else

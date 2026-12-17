@@ -35,6 +35,7 @@ public:
 	SDLGameEngine();
 	virtual ~SDLGameEngine() override;
 
+	virtual void update() override;
 	virtual void serviceWindowsOS() override;
 	virtual void setBusyState(Bool busyDisplay, Bool busySystem) override;
 };

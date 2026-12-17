@@ -188,30 +188,31 @@ bool readViaFS(const char* path, std::vector<uint8_t>& out)
 		return out;
 	};
 
-	auto probe = [&](const char* p) -> bool {
-		if (TheFileSystem) {
-			const bool hasSep = std::strchr(p, '/') || std::strchr(p, '\\');
-			if (!hasSep) {
-				AsciiString lang = GetRegistryLanguage();
-				if (!lang.isEmpty()) {
-					std::string localized;
-					localized.reserve(std::strlen(p) + 32 + lang.getLength());
-					localized.append("Data\\").append(lang.str()).append("\\Art\\Textures\\").append(p);
-					if (readFile(localized.c_str(), out)) return true;
-				}
-				std::string prefixed;
-				prefixed.reserve(std::strlen(p) + 13);
-				prefixed.append("Art\\Textures\\").append(p);
-				if (readFile(prefixed.c_str(), out)) return true;
+	auto probe = [&](const char* ddsPath, const char* origPath) -> bool {
+		if (!TheFileSystem)
+			return false;
+		const bool hasSep = std::strchr(origPath, '/') || std::strchr(origPath, '\\');
+		if (!hasSep) {
+			// Check localized directory first (.dds then .tga) so localized
+			// .tga assets override base .dds assets.
+			AsciiString lang = GetRegistryLanguage();
+			if (!lang.isEmpty()) {
+				std::string dir;
+				dir.reserve(32 + lang.getLength());
+				dir.append("Data\\").append(lang.str()).append("\\Art\\Textures\\");
+				if (ddsPath && readFile((dir + ddsPath).c_str(), out)) return true;
+				if (readFile((dir + origPath).c_str(), out)) return true;
 			}
-			if (readFile(p, out)) return true;
+			if (ddsPath && readFile((std::string("Art\\Textures\\") + ddsPath).c_str(), out)) return true;
+			if (readFile((std::string("Art\\Textures\\") + origPath).c_str(), out)) return true;
 		}
+		if (ddsPath && readFile(ddsPath, out)) return true;
+		if (readFile(origPath, out)) return true;
 		return false;
 	};
 
 	std::string dds = ddsTwin(path);
-	if (!dds.empty() && probe(dds.c_str())) return true;
-	if (probe(path)) return true;
+	if (probe(dds.empty() ? nullptr : dds.c_str(), path)) return true;
 
 	FILE* fh = std::fopen(path, "rb");
 	if (!fh) return false;
@@ -1934,8 +1935,42 @@ void W3DDisplay::calculateTerrainLOD()
 			updateViews();
 			if (WW3D::Begin_Render( true, true, Vector3( 0.0f, 0.0f, 0.0f ) ) == WW3D_ERROR_OK)
 			{
+#ifndef RTS_RENDERER_DX8
+				IRenderBackend* bgfxBackend = RenderBackendRuntime::Get_Active();
+				if (bgfxBackend)
+				{
+					W3DShroud* shroud = (TheTerrainRenderObject && TheTerrainRenderObject->getMap() &&
+					                     (!TheGlobalData || TheGlobalData->m_shroudOn) &&
+					                     (!TheGameLogic || !TheGameLogic->isInShellGame()))
+						? TheTerrainRenderObject->getShroud() : nullptr;
+					TextureClass* shroudTex = shroud ? shroud->getShroudTexture() : nullptr;
+					const uintptr_t shroudHandle = shroudTex ? shroudTex->Peek_Bgfx_Handle() : 0;
+					if (shroud && shroudHandle != 0 &&
+					    shroud->getTextureWidth() > 0 && shroud->getTextureHeight() > 0 &&
+					    shroud->getCellWidth() > 0.0f && shroud->getCellHeight() > 0.0f)
+					{
+						const float cellW = shroud->getCellWidth();
+						const float cellH = shroud->getCellHeight();
+						const float offsetX = -static_cast<float>(shroud->getDrawOriginX()) + cellW;
+						const float offsetY = -static_cast<float>(shroud->getDrawOriginY()) + cellH;
+						const float invW = 1.0f / (cellW * static_cast<float>(shroud->getTextureWidth()));
+						const float invH = 1.0f / (cellH * static_cast<float>(shroud->getTextureHeight()));
+						bgfxBackend->Set_Shroud_Params(shroudHandle, offsetX, offsetY, invW, invH);
+					}
+					else
+					{
+						bgfxBackend->Set_Shroud_Params(0, 0.0f, 0.0f, 0.0f, 0.0f);
+					}
+				}
+#endif
+
 				// draw all views of the world
 				drawViews();
+
+#ifndef RTS_RENDERER_DX8
+				if (bgfxBackend)
+					bgfxBackend->Set_Shroud_Params(0, 0.0f, 0.0f, 0.0f, 0.0f);
+#endif
 				// render is all done!
 				WW3D::End_Render();
 			}
@@ -2253,8 +2288,42 @@ AGAIN:
 				if (numRenderTargetPolygons || numRenderTargetVertices)
 					Debug_Statistics::Record_DX8_Polys_And_Vertices(numRenderTargetPolygons,numRenderTargetVertices,ShaderClass::_PresetOpaqueShader);
 
+#ifndef RTS_RENDERER_DX8
+				IRenderBackend* bgfxBackend = RenderBackendRuntime::Get_Active();
+				if (bgfxBackend)
+				{
+					W3DShroud* shroud = (TheTerrainRenderObject && TheTerrainRenderObject->getMap() &&
+					                     (!TheGlobalData || TheGlobalData->m_shroudOn) &&
+					                     (!TheGameLogic || !TheGameLogic->isInShellGame()))
+						? TheTerrainRenderObject->getShroud() : nullptr;
+					TextureClass* shroudTex = shroud ? shroud->getShroudTexture() : nullptr;
+					const uintptr_t shroudHandle = shroudTex ? shroudTex->Peek_Bgfx_Handle() : 0;
+					if (shroud && shroudHandle != 0 &&
+					    shroud->getTextureWidth() > 0 && shroud->getTextureHeight() > 0 &&
+					    shroud->getCellWidth() > 0.0f && shroud->getCellHeight() > 0.0f)
+					{
+						const float cellW = shroud->getCellWidth();
+						const float cellH = shroud->getCellHeight();
+						const float offsetX = -static_cast<float>(shroud->getDrawOriginX()) + cellW;
+						const float offsetY = -static_cast<float>(shroud->getDrawOriginY()) + cellH;
+						const float invW = 1.0f / (cellW * static_cast<float>(shroud->getTextureWidth()));
+						const float invH = 1.0f / (cellH * static_cast<float>(shroud->getTextureHeight()));
+						bgfxBackend->Set_Shroud_Params(shroudHandle, offsetX, offsetY, invW, invH);
+					}
+					else
+					{
+						bgfxBackend->Set_Shroud_Params(0, 0.0f, 0.0f, 0.0f, 0.0f);
+					}
+				}
+#endif
+
 				// draw all views of the world
 				drawViews();
+
+#ifndef RTS_RENDERER_DX8
+				if (bgfxBackend)
+					bgfxBackend->Set_Shroud_Params(0, 0.0f, 0.0f, 0.0f, 0.0f);
+#endif
 
 				// draw the user interface
 				TheInGameUI->DRAW();
@@ -3379,7 +3448,7 @@ void W3DDisplay::takeScreenShot(ScreenshotFormat format, Int jpegQuality)
 		strlcat(pathname, "Screenshots/", ARRAY_SIZE(pathname));
 		CreateDirectory(pathname, nullptr);
 		strlcat(pathname, leafname, ARRAY_SIZE(pathname));
-		if (backend->Request_Back_Buffer_Screenshot(pathname) && TheInGameUI && TheGameText)
+		if (backend->Request_Back_Buffer_Screenshot(pathname, jpegQuality) && TheInGameUI && TheGameText)
 		{
 			UnicodeString ufileName;
 			ufileName.translate(leafname);

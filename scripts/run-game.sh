@@ -93,27 +93,33 @@ while (($#)); do
     esac
 done
 
-if [[ -n "${ASSETS_DIR}" && ! -d "${ASSETS_DIR}" ]]; then
-    echo "Error: assets directory does not exist: ${ASSETS_DIR}" >&2
-    exit 2
+if [[ -n "${ASSETS_DIR}" ]]; then
+    if [[ ! -d "${ASSETS_DIR}" ]]; then
+        echo "Error: assets directory does not exist: ${ASSETS_DIR}" >&2
+        exit 2
+    fi
+    ASSETS_DIR="$(cd -- "${ASSETS_DIR}" && pwd)"
 fi
 if [[ "${TARGET}" == "zh" || "${TARGET}" == "ZH" || "${TARGET}" == "zerohour" ]]; then
-    if [[ -n "${GENERALS_ASSETS_DIR}" && ! -d "${GENERALS_ASSETS_DIR}" ]]; then
-        echo "Error: --generals-assets dir does not exist: ${GENERALS_ASSETS_DIR}" >&2
-        exit 2
+    if [[ -n "${GENERALS_ASSETS_DIR}" ]]; then
+        if [[ ! -d "${GENERALS_ASSETS_DIR}" ]]; then
+            echo "Error: --generals-assets dir does not exist: ${GENERALS_ASSETS_DIR}" >&2
+            exit 2
+        fi
+        GENERALS_ASSETS_DIR="$(cd -- "${GENERALS_ASSETS_DIR}" && pwd)"
     fi
 fi
 
 case "${TARGET}" in
     zh|ZH|zerohour)
-        APP_REL="${BUILD_DIR}/GeneralsMD/generalszh.app"; APP_BIN="generalszh"
+        APP_REL="${BUILD_DIR}/GeneralsMD/generalszh.app"; APP_BIN="generalszh"; CMAKE_TARGET="z_generals"
         # INIZH.big is unique to a Zero Hour install. INI.big (vanilla's
         # counterpart) is absent from ZH, so it doubles as a "wrong target"
         # tell when we see it in a folder that should have been ZH.
         SIG_FILE="INIZH.big";  OTHER_SIG="INI.big";    OTHER_NAME="vanilla Generals"
         ;;
     generals|vanilla)
-        APP_REL="${BUILD_DIR}/Generals/generalsv.app";    APP_BIN="generalsv"
+        APP_REL="${BUILD_DIR}/Generals/generalsv.app";    APP_BIN="generalsv";  CMAKE_TARGET="g_generals"
         SIG_FILE="INI.big";    OTHER_SIG="INIZH.big";  OTHER_NAME="Zero Hour"
         ;;
     *) echo "Error: --target must be 'zh' or 'generals' (got '${TARGET}')." >&2; exit 2 ;;
@@ -122,7 +128,7 @@ esac
 APP_PATH="${REPO_ROOT}/${APP_REL}"
 if [[ ! -d "${APP_PATH}" ]]; then
     echo "Error: built .app not found at: ${APP_PATH}" >&2
-    echo "Build it first, e.g.:  cmake --build ${BUILD_DIR} --target ${APP_BIN}" >&2
+    echo "Build it first, e.g.:  cmake --build ${BUILD_DIR} --target ${CMAKE_TARGET}" >&2
     exit 1
 fi
 
@@ -235,13 +241,12 @@ if (( NEED_STAGE )); then
     echo "  mode   : ${MODE}"
 
     shopt -s dotglob nullglob
-    cd -- "${ASSETS_DIR}"
-
     STAGED=0
     for entry in "${ASSETS_DIR}"/*; do
         stage_entry "${entry}"
         STAGED=$((STAGED + 1))
     done
+    shopt -u dotglob nullglob
     echo "Staged ${STAGED} top-level entries."
 fi
 

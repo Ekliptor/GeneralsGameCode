@@ -174,6 +174,10 @@ void	FFmpegVideoPlayer::update()
 void	FFmpegVideoPlayer::loseFocus()
 {
 	VideoPlayer::loseFocus();
+	for (VideoStreamInterface *s = firstStream(); s != nullptr; s = s->next())
+	{
+		static_cast<FFmpegVideoStream *>(s)->pause();
+	}
 }
 
 //============================================================================
@@ -183,6 +187,10 @@ void	FFmpegVideoPlayer::loseFocus()
 void	FFmpegVideoPlayer::regainFocus()
 {
 	VideoPlayer::regainFocus();
+	for (VideoStreamInterface *s = firstStream(); s != nullptr; s = s->next())
+	{
+		static_cast<FFmpegVideoStream *>(s)->resume();
+	}
 }
 
 //============================================================================
@@ -285,11 +293,9 @@ void FFmpegVideoPlayer::notifyVideoPlayerOfNewProvider( Bool nowHasValid )
 void FFmpegVideoPlayer::setVolume( Real volume )
 {
 #if RTS_AUDIO_OPENAL
-	if (TheAudio) {
-		OpenALAudioStream* audioStream = static_cast<OpenALAudioStream*>(TheAudio->getVideoAudioStreamHandle());
-		if (audioStream) {
-			audioStream->setVolume(volume);
-		}
+	for (VideoStreamInterface *s = firstStream(); s != nullptr; s = s->next())
+	{
+		static_cast<FFmpegVideoStream *>(s)->setVolume(volume);
 	}
 #else
 	(void)volume;
@@ -330,27 +336,26 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file)
 	m_ffmpegFile->setUserData(this);
 
 #if RTS_AUDIO_OPENAL
-	OpenALAudioStream* audioStream = TheAudio
-		? static_cast<OpenALAudioStream*>(TheAudio->getVideoAudioStreamHandle())
-		: nullptr;
-	if (audioStream) {
-		audioStream->reset();
+	// Allocate a dedicated OpenALAudioStream per video with an audio track so
+	// concurrent UI/briefing videos never stomp or interleave each other's audio.
+	// Querying getVideoAudioStreamHandle() verifies the OpenAL context is live.
+	if (m_ffmpegFile->hasAudio() && TheAudio && TheAudio->getVideoAudioStreamHandle() != nullptr)
+	{
+		m_audioStream = NEW OpenALAudioStream();
+		if (m_audioStream->getSource() == 0)
+		{
+			delete m_audioStream;
+			m_audioStream = nullptr;
+		}
+		else
+		{
+			m_audioStream->setVolume(TheAudio->getVolume(AudioAffect_Speech));
+		}
 	}
 #endif
 
-	// Decode until we have our first video frame
-	while (m_good && m_gotFrame == false)
-		m_good = m_ffmpegFile->decodePacket();
-
-#if RTS_AUDIO_OPENAL
-	// Start audio playback. bufferData() also self-starts the source when it
-	// isn't already playing, so this is belt-and-suspenders for the case where
-	// the first packet was video and no audio has been queued yet.
-	if (audioStream) {
-		audioStream->play();
-	}
-#endif
-
+	m_logicalFrame = 0;
+	m_pendingDecode = true;
 	m_startTime = steadyNowMs();
 }
 
@@ -361,15 +366,52 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file)
 FFmpegVideoStream::~FFmpegVideoStream()
 {
 #if RTS_AUDIO_OPENAL
-	if (TheAudio) {
-		TheAudio->releaseVideoAudioStreamHandle();
-	}
+	delete m_audioStream;
+	m_audioStream = nullptr;
 #endif
 	swr_free(&m_swrContext);
 	av_freep(&m_audioBuffer);
 	av_frame_free(&m_frame);
 	sws_freeContext(m_swsContext);
 	delete m_ffmpegFile;
+}
+
+void FFmpegVideoStream::setVolume(Real volume)
+{
+#if RTS_AUDIO_OPENAL
+	if (m_audioStream) {
+		m_audioStream->setVolume(volume);
+	}
+#else
+	(void)volume;
+#endif
+}
+
+void FFmpegVideoStream::pause()
+{
+	if (m_paused) return;
+	m_paused = true;
+	m_pauseStartTime = steadyNowMs();
+#if RTS_AUDIO_OPENAL
+	if (m_audioStream) {
+		m_audioStream->pause();
+	}
+#endif
+}
+
+void FFmpegVideoStream::resume()
+{
+	if (!m_paused) return;
+	m_paused = false;
+	const UnsignedInt64 now = steadyNowMs();
+	if (now > m_pauseStartTime) {
+		m_startTime += (now - m_pauseStartTime);
+	}
+#if RTS_AUDIO_OPENAL
+	if (m_audioStream) {
+		m_audioStream->resume();
+	}
+#endif
 }
 
 void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type, void *user_data)
@@ -383,13 +425,10 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 	}
 #if RTS_AUDIO_OPENAL
 	else if (stream_type == AVMEDIA_TYPE_AUDIO) {
-		if (!TheAudio) {
+		if (videoStream->m_suppressAudio || videoStream->m_audioStream == nullptr) {
 			return;
 		}
-		OpenALAudioStream* audioStream = static_cast<OpenALAudioStream*>(TheAudio->getVideoAudioStreamHandle());
-		if (!audioStream) {
-			return;
-		}
+		OpenALAudioStream* audioStream = videoStream->m_audioStream;
 		audioStream->update();
 
 		const AVSampleFormat inFmt = static_cast<AVSampleFormat>(frame->format);
@@ -399,11 +438,8 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 			return;
 		}
 
-		// OpenAL only speaks mono/stereo 8/16-bit PCM. Any source layout wider
-		// than stereo (e.g. 5.1 on the Sizzle intro) has to be downmixed — feeding
-		// raw 6-channel bytes with AL_FORMAT_STEREO16 would play garbage or be
-		// rejected outright. Normalize: mono stays mono, everything else becomes
-		// stereo.
+		// Resample to 44100 Hz mono/stereo S16 for OpenAL compatibility (matches OpenALAudioFileCache).
+		constexpr int kTargetRate = 44100;
 		const int outCh = (inCh == 1) ? 1 : 2;
 		AVChannelLayout outLayout;
 		av_channel_layout_default(&outLayout, outCh);
@@ -423,7 +459,7 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 				ownInLayout = TRUE;
 			}
 			const int swrErr = swr_alloc_set_opts2(&videoStream->m_swrContext,
-				&outLayout, AV_SAMPLE_FMT_S16, inRate,
+				&outLayout, AV_SAMPLE_FMT_S16, kTargetRate,
 				srcLayout,  inFmt,             inRate,
 				0, nullptr);
 			if (ownInLayout) {
@@ -444,7 +480,9 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 		}
 		av_channel_layout_uninit(&outLayout);
 
-		const int outSize = av_samples_get_buffer_size(nullptr, outCh, frame->nb_samples, AV_SAMPLE_FMT_S16, 1);
+		const int estSamples = swr_get_out_samples(videoStream->m_swrContext, frame->nb_samples);
+		const int outSamplesCap = (estSamples > 0) ? estSamples : (frame->nb_samples * 4);
+		const int outSize = av_samples_get_buffer_size(nullptr, outCh, outSamplesCap, AV_SAMPLE_FMT_S16, 1);
 		if (outSize <= 0) {
 			return;
 		}
@@ -457,7 +495,7 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 
 		uint8_t* outPtrs[1] = { videoStream->m_audioBuffer };
 		const int converted = swr_convert(videoStream->m_swrContext,
-			outPtrs, frame->nb_samples,
+			outPtrs, outSamplesCap,
 			const_cast<const uint8_t**>(frame->extended_data), frame->nb_samples);
 		if (converted <= 0) {
 			return;
@@ -465,7 +503,7 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 
 		const int bytesWritten = converted * outCh * static_cast<int>(sizeof(int16_t));
 		const ALenum format = OpenALAudioManager::getALFormat(outCh, 16);
-		audioStream->bufferData(videoStream->m_audioBuffer, bytesWritten, format, inRate);
+		audioStream->bufferData(videoStream->m_audioBuffer, bytesWritten, format, kTargetRate);
 	}
 #endif
 }
@@ -478,11 +516,9 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 void FFmpegVideoStream::update()
 {
 #if RTS_AUDIO_OPENAL
-	if (TheAudio) {
-		OpenALAudioStream* audioStream = static_cast<OpenALAudioStream*>(TheAudio->getVideoAudioStreamHandle());
-		if (audioStream) {
-			audioStream->play();
-		}
+	if (m_audioStream && !m_paused) {
+		m_audioStream->update();
+		m_audioStream->play();
 	}
 #endif
 }
@@ -493,8 +529,12 @@ void FFmpegVideoStream::update()
 
 Bool FFmpegVideoStream::isFrameReady()
 {
+	if (m_paused) {
+		return FALSE;
+	}
 	const UnsignedInt64 now = steadyNowMs();
-	return (now >= m_startTime) && ((now - m_startTime) >= static_cast<UnsignedInt64>(m_ffmpegFile->getFrameTime()) * static_cast<UnsignedInt64>(frameIndex()));
+	const double targetMs = m_ffmpegFile->getFrameTimeMs() * static_cast<double>(m_logicalFrame);
+	return (now >= m_startTime) && (static_cast<double>(now - m_startTime) >= targetMs);
 }
 
 //============================================================================
@@ -503,7 +543,22 @@ Bool FFmpegVideoStream::isFrameReady()
 
 void FFmpegVideoStream::frameDecompress()
 {
-	// No-op: FFmpeg decoding happens in frameNext() via FFmpegFile::decodePacket.
+	if (!m_pendingDecode) {
+		return;
+	}
+	m_pendingDecode = false;
+	m_gotFrame = false;
+
+	while (m_good && !m_gotFrame) {
+		m_good = m_ffmpegFile->decodePacket();
+	}
+
+	if (!m_gotFrame) {
+		// Reached EOF earlier than container nb_frames reported: lock actual frame
+		// count so Display::update() sees frameIndex() == frameCount() - 1 and stops
+		// cleanly without looping infinitely (keeping the last decoded frame intact).
+		m_actualFrameCount = (m_logicalFrame > 0) ? (m_logicalFrame + 1) : 1;
+	}
 }
 
 //============================================================================
@@ -512,6 +567,9 @@ void FFmpegVideoStream::frameDecompress()
 
 void FFmpegVideoStream::frameRender( VideoBuffer *buffer )
 {
+	if (m_pendingDecode) {
+		frameDecompress();
+	}
 	if (buffer == nullptr || m_frame == nullptr || m_frame->data[0] == nullptr) {
 		return;
 	}
@@ -523,20 +581,25 @@ void FFmpegVideoStream::frameRender( VideoBuffer *buffer )
 	}
 
 	AVPixelFormat dst_pix_fmt;
+	int bytesPerPixel = 4;
 
 	switch (buffer->format()) {
 		case VideoBuffer::TYPE_R8G8B8:
 			// D3DFMT_R8G8B8 is B,G,R in little-endian memory (AV_PIX_FMT_BGR24).
 			dst_pix_fmt = AV_PIX_FMT_BGR24;
+			bytesPerPixel = 3;
 			break;
 		case VideoBuffer::TYPE_X8R8G8B8:
 			dst_pix_fmt = AV_PIX_FMT_BGR0;
+			bytesPerPixel = 4;
 			break;
 		case VideoBuffer::TYPE_R5G6B5:
 			dst_pix_fmt = AV_PIX_FMT_RGB565;
+			bytesPerPixel = 2;
 			break;
 		case VideoBuffer::TYPE_X1R5G5B5:
 			dst_pix_fmt = AV_PIX_FMT_RGB555;
+			bytesPerPixel = 2;
 			break;
 		default:
 			return;
@@ -564,8 +627,10 @@ void FFmpegVideoStream::frameRender( VideoBuffer *buffer )
 		return;
 	}
 
-	int dst_strides[4] = { (int)buffer->pitch(), 0, 0, 0 };
-	uint8_t *dst_data[4] = { buffer_data, nullptr, nullptr, nullptr };
+	const UnsignedInt pitch = buffer->pitch();
+	uint8_t *dstPtr = buffer_data + (buffer->yPos() * pitch) + (buffer->xPos() * static_cast<UnsignedInt>(bytesPerPixel));
+	int dst_strides[4] = { static_cast<int>(pitch), 0, 0, 0 };
+	uint8_t *dst_data[4] = { dstPtr, nullptr, nullptr, nullptr };
 	[[maybe_unused]] int result =
 		sws_scale(m_swsContext, m_frame->data, m_frame->linesize, 0, srcH, dst_data, dst_strides);
 	DEBUG_ASSERTLOG(result >= 0, ("Failed to scale frame"));
@@ -578,20 +643,27 @@ void FFmpegVideoStream::frameRender( VideoBuffer *buffer )
 
 void FFmpegVideoStream::frameNext()
 {
-	m_gotFrame = false;
-	// Decode until we have our next video frame
-	while (m_good && m_gotFrame == false)
-		m_good = m_ffmpegFile->decodePacket();
-
-	// Match Bink's looping contract: reaching EOF wraps back to frame 0 so
-	// WindowVideoManager sees frameIndex() == 0 and loops/stops/pauses cleanly.
-	if (!m_gotFrame) {
+	const Int total = frameCount();
+	if (!m_good || (total > 0 && (m_logicalFrame + 1) >= total))
+	{
+		// Match Bink's wrap-to-0 contract without eagerly decoding/playing frame 0
+		// audio: WindowVideoManager checks frameIndex() == 0 immediately after
+		// frameNext() to stop/pause one-shot UI videos before the next frameDecompress().
 		m_ffmpegFile->seekFrame(0);
+#if RTS_AUDIO_OPENAL
+		if (m_audioStream) {
+			m_audioStream->reset();
+		}
+#endif
 		m_good = true;
+		m_logicalFrame = 0;
+		m_pendingDecode = true;
 		m_startTime = steadyNowMs();
-		while (m_good && m_gotFrame == false)
-			m_good = m_ffmpegFile->decodePacket();
+		return;
 	}
+
+	++m_logicalFrame;
+	m_pendingDecode = true;
 }
 
 //============================================================================
@@ -600,7 +672,7 @@ void FFmpegVideoStream::frameNext()
 
 Int FFmpegVideoStream::frameIndex()
 {
-	return m_ffmpegFile->getCurrentFrame();
+	return m_logicalFrame;
 }
 
 //============================================================================
@@ -609,7 +681,11 @@ Int FFmpegVideoStream::frameIndex()
 
 Int	FFmpegVideoStream::frameCount()
 {
-	return m_ffmpegFile->getNumFrames();
+	if (m_actualFrameCount > 0) {
+		return m_actualFrameCount;
+	}
+	const Int n = m_ffmpegFile->getNumFrames();
+	return (n > 0) ? n : 1;
 }
 
 //============================================================================
@@ -618,7 +694,36 @@ Int	FFmpegVideoStream::frameCount()
 
 void FFmpegVideoStream::frameGoto( Int index )
 {
-	m_ffmpegFile->seekFrame(index);
+	const Int total = frameCount();
+	if (index < 0) index = 0;
+	if (total > 0 && index >= total) index = total - 1;
+
+	m_suppressAudio = true;
+	if (m_ffmpegFile->seekFrame(index)) {
+		m_good = true;
+		m_gotFrame = false;
+		// Decode forward from the landed keyframe to the target frame.
+		while (m_good) {
+			m_gotFrame = false;
+			while (m_good && !m_gotFrame) {
+				m_good = m_ffmpegFile->decodePacket();
+			}
+			if (!m_gotFrame || m_ffmpegFile->getCurrentFrame() >= index) {
+				break;
+			}
+		}
+	}
+	m_suppressAudio = false;
+#if RTS_AUDIO_OPENAL
+	if (m_audioStream) {
+		m_audioStream->reset();
+	}
+#endif
+	m_logicalFrame = index;
+	m_pendingDecode = false;
+	const UnsignedInt64 now = steadyNowMs();
+	const UnsignedInt64 targetOffset = static_cast<UnsignedInt64>(m_ffmpegFile->getFrameTimeMs() * static_cast<double>(m_logicalFrame));
+	m_startTime = (now >= targetOffset) ? (now - targetOffset) : 0;
 }
 
 //============================================================================

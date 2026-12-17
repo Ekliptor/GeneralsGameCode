@@ -32,3 +32,18 @@ CriticalSection *TheUnicodeStringCriticalSection = nullptr;
 CriticalSection *TheDmaCriticalSection = nullptr;
 CriticalSection *TheMemoryPoolCriticalSection = nullptr;
 
+CriticalSection::~CriticalSection()
+{
+	// Clear any global pointer referencing this instance before m_mutex is
+	// destroyed, so late static destructors (e.g. during exit() /
+	// __cxa_finalize_ranges) never lock a destroyed std::recursive_mutex.
+	if (TheAsciiStringCriticalSection == this)
+		TheAsciiStringCriticalSection = nullptr;
+	if (TheUnicodeStringCriticalSection == this)
+		TheUnicodeStringCriticalSection = nullptr;
+	if (TheDmaCriticalSection == this)
+		TheDmaCriticalSection = nullptr;
+	if (TheMemoryPoolCriticalSection == this)
+		TheMemoryPoolCriticalSection = nullptr;
+}
+

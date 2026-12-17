@@ -240,43 +240,95 @@ HRESULT Cftp::FindFile(LPCSTR szRemoteFileName, int *piSize)
 {
 	if (szRemoteFileName == nullptr || piSize == nullptr)
 		return FTP_FAILED;
-	strlcpy(m_szRemoteFileName, szRemoteFileName, sizeof(m_szRemoteFileName));
 
-	char url[1280];
-	buildFtpUrl(url, sizeof(url), m_szServerName, m_szUserName, m_szPassword, szRemoteFileName);
-
-	CURL *easy = curl_easy_init();
-	if (easy == nullptr)
-		return FTP_FAILED;
-
-	curl_easy_setopt(easy, CURLOPT_URL, url);
-	if (m_szUserName[0] != '\0')
+	if (m_curlEasy == nullptr)
 	{
-		curl_easy_setopt(easy, CURLOPT_USERNAME, m_szUserName);
-		curl_easy_setopt(easy, CURLOPT_PASSWORD, m_szPassword);
-	}
-	curl_easy_setopt(easy, CURLOPT_NOBODY, 1L);
-	curl_easy_setopt(easy, CURLOPT_HEADER, 0L);
-	curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, discardCallback);
-	curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
-	curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 15L);
-	curl_easy_setopt(easy, CURLOPT_TIMEOUT, 30L);
+		strlcpy(m_szRemoteFileName, szRemoteFileName, sizeof(m_szRemoteFileName));
 
-	const CURLcode rc = curl_easy_perform(easy);
-	HRESULT result = FTP_FAILED;
-	if (rc == CURLE_OK)
-	{
-		curl_off_t len = -1;
-		curl_easy_getinfo(easy, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &len);
-		if (len > 0)
+		char url[1280];
+		buildFtpUrl(url, sizeof(url), m_szServerName, m_szUserName, m_szPassword, szRemoteFileName);
+
+		CURLM *multi = static_cast<CURLM *>(m_curlMulti);
+		if (multi == nullptr)
 		{
-			*piSize = static_cast<int>(len);
-			m_iFileSize = *piSize;
-			result = FTP_SUCCEEDED;
+			multi = curl_multi_init();
+			if (multi == nullptr)
+				return FTP_FAILED;
+			m_curlMulti = multi;
+		}
+
+		CURL *easy = curl_easy_init();
+		if (easy == nullptr)
+			return FTP_FAILED;
+
+		curl_easy_setopt(easy, CURLOPT_URL, url);
+		if (m_szUserName[0] != '\0')
+		{
+			curl_easy_setopt(easy, CURLOPT_USERNAME, m_szUserName);
+			curl_easy_setopt(easy, CURLOPT_PASSWORD, m_szPassword);
+		}
+		curl_easy_setopt(easy, CURLOPT_NOBODY, 1L);
+		curl_easy_setopt(easy, CURLOPT_HEADER, 0L);
+		curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, discardCallback);
+		curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
+		curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 15L);
+		curl_easy_setopt(easy, CURLOPT_TIMEOUT, 30L);
+
+		if (curl_multi_add_handle(multi, easy) != CURLM_OK)
+		{
+			curl_easy_cleanup(easy);
+			return FTP_FAILED;
+		}
+		m_curlEasy = easy;
+	}
+
+	CURLM *multi = static_cast<CURLM *>(m_curlMulti);
+	CURL *easy = static_cast<CURL *>(m_curlEasy);
+	int running = 0;
+	const CURLMcode mc = curl_multi_perform(multi, &running);
+	if (mc != CURLM_OK)
+	{
+		curl_multi_remove_handle(multi, easy);
+		curl_easy_cleanup(easy);
+		m_curlEasy = nullptr;
+		return FTP_FAILED;
+	}
+
+	int msgsLeft = 0;
+	while (CURLMsg *msg = curl_multi_info_read(multi, &msgsLeft))
+	{
+		if (msg->msg == CURLMSG_DONE && msg->easy_handle == easy)
+		{
+			const CURLcode rc = msg->data.result;
+			HRESULT result = FTP_FAILED;
+			if (rc == CURLE_OK)
+			{
+				curl_off_t len = -1;
+				curl_easy_getinfo(easy, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &len);
+				if (len > 0)
+				{
+					*piSize = static_cast<int>(len);
+					m_iFileSize = *piSize;
+					result = FTP_SUCCEEDED;
+				}
+			}
+			curl_multi_remove_handle(multi, easy);
+			curl_easy_cleanup(easy);
+			m_curlEasy = nullptr;
+			return result;
 		}
 	}
-	curl_easy_cleanup(easy);
-	return result;
+
+	if (running == 0)
+	{
+		curl_multi_remove_handle(multi, easy);
+		curl_easy_cleanup(easy);
+		m_curlEasy = nullptr;
+		return FTP_FAILED;
+	}
+
+	*piSize = 0;
+	return FTP_TRYING;
 }
 
 HRESULT Cftp::FileRecoveryPosition(LPCSTR szLocalFileName, LPCSTR /*szRegistryRoot*/)

@@ -263,10 +263,10 @@ void GameResultsThreadClass::Thread_Function()
 //-------------------------------------------------------------------------
 
 #ifdef DEBUG_LOGGING
-#define CASE(x) case (x): return #x;
-
 static const char *getWSAErrorString( Int error )
 {
+#ifdef _WIN32
+#define CASE(x) case (x): return #x;
 	switch (error)
 	{
 		CASE(WSABASEERR)
@@ -324,10 +324,11 @@ static const char *getWSAErrorString( Int error )
 		default:
 			return "Not a Winsock error";
 	}
-}
-
 #undef CASE
-
+#else
+	return strerror(error);
+#endif
+}
 #endif
 //-------------------------------------------------------------------------
 
@@ -355,11 +356,6 @@ Int GameResultsThreadClass::sendGameResults( UnsignedInt IP, UnsignedShort port,
 	{
 		error = WSAGetLastError();
 		DEBUG_LOG(("GameResultsThreadClass::sendGameResults() - connect() returned %d(%s)", error, getWSAErrorString(error)));
-		if( ( error == WSAEWOULDBLOCK ) || ( error == WSAEINVAL ) || ( error == WSAEALREADY ) )
-		{
-			return( -1 );
-		}
-
 		if( error != WSAEISCONN )
 		{
 			closesocket( sock );
@@ -372,7 +368,7 @@ Int GameResultsThreadClass::sendGameResults( UnsignedInt IP, UnsignedShort port,
 		error = WSAGetLastError();
 		DEBUG_LOG(("GameResultsThreadClass::sendGameResults() - send() returned %d(%s)", error, getWSAErrorString(error)));
 		closesocket(sock);
-		return WSAGetLastError();
+		return -1;
 	}
 
 	closesocket(sock);

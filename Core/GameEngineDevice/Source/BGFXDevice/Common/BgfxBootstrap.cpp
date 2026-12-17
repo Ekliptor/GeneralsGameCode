@@ -34,7 +34,7 @@ namespace
 	void*        s_hwnd     = nullptr;
 }
 
-bool Ensure_Init(void* hwnd, int width, int height, bool windowed)
+bool Ensure_Init(void* hwnd, int width, int height, bool windowed, bool resizeWindow)
 {
 	// Callers (DX8Wrapper) give us the LOGICAL game resolution (e.g. 800x600).
 	// On Retina / high-DPI displays, or whenever SDL_WINDOW_FULLSCREEN is
@@ -50,12 +50,16 @@ bool Ensure_Init(void* hwnd, int width, int height, bool windowed)
 	int bgfxW = width;
 	int bgfxH = height;
 #if defined(RTS_PLATFORM_SDL)
+	if (resizeWindow)
+		SDLDevice::setWindowResolution(width, height, windowed);
 	int pixW = 0, pixH = 0;
 	if (SDLDevice::getWindowPixelSize(pixW, pixH))
 	{
 		bgfxW = pixW;
 		bgfxH = pixH;
 	}
+#else
+	(void)resizeWindow;
 #endif
 	if (s_instance != nullptr)
 	{

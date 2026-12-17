@@ -38,12 +38,13 @@ static void* s_cached_nwh = nullptr;
 // BGFX_EMBEDDED_SHADER only references headers we actually generate.
 #define BGFX_PLATFORM_SUPPORTS_SPIRV 0
 #define BGFX_PLATFORM_SUPPORTS_WGSL  0
+#define BGFX_PLATFORM_SUPPORTS_DXIL  0
 #if !defined(_WIN32)
 #define BGFX_PLATFORM_SUPPORTS_DXBC  0
-#define BGFX_PLATFORM_SUPPORTS_DXIL  0
 #endif
 #include <bgfx/embedded_shader.h>
 #include <bgfx/platform.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -55,7 +56,7 @@ static void* s_cached_nwh = nullptr;
 // `vs_triangle_mtl`, `fs_triangle_glsl`). BGFX_EMBEDDED_SHADER picks the
 // array matching the runtime renderer type. The set of profiles compiled is
 // platform-driven by bgfxToolUtils.cmake — on macOS: metal, glsl, essl;
-// on Linux: glsl, essl.
+// on Linux: glsl, essl; on Windows: dx11, glsl, essl.
 #if defined(__APPLE__)
 #include <vs_triangle/metal/vs_triangle.sc.bin.h>
 #include <fs_triangle/metal/fs_triangle.sc.bin.h>
@@ -71,6 +72,21 @@ static void* s_cached_nwh = nullptr;
 #include <fs_tex_mlit/metal/fs_tex_mlit.sc.bin.h>
 #include <vs_terrain/metal/vs_terrain.sc.bin.h>
 #include <fs_terrain/metal/fs_terrain.sc.bin.h>
+#elif defined(_WIN32)
+#include <vs_triangle/dx11/vs_triangle.sc.bin.h>
+#include <fs_triangle/dx11/fs_triangle.sc.bin.h>
+#include <vs_solid/dx11/vs_solid.sc.bin.h>
+#include <fs_solid/dx11/fs_solid.sc.bin.h>
+#include <vs_vcolor/dx11/vs_vcolor.sc.bin.h>
+#include <fs_vcolor/dx11/fs_vcolor.sc.bin.h>
+#include <vs_tex_lit/dx11/vs_tex_lit.sc.bin.h>
+#include <fs_tex_lit/dx11/fs_tex_lit.sc.bin.h>
+#include <vs_tex2/dx11/vs_tex2.sc.bin.h>
+#include <fs_tex2/dx11/fs_tex2.sc.bin.h>
+#include <vs_tex_mlit/dx11/vs_tex_mlit.sc.bin.h>
+#include <fs_tex_mlit/dx11/fs_tex_mlit.sc.bin.h>
+#include <vs_terrain/dx11/vs_terrain.sc.bin.h>
+#include <fs_terrain/dx11/fs_terrain.sc.bin.h>
 #endif
 
 #include <vs_triangle/glsl/vs_triangle.sc.bin.h>
@@ -140,6 +156,10 @@ namespace
 		0.f, 0.f, 1.f, 0.f,
 		0.f, 0.f, 0.f, 1.f,
 	};
+
+	// Shared bgfx::CallbackI instance (lives for process lifetime; bgfx holds
+	// the pointer across frames and invokes screenShot during bgfx::frame()).
+	BgfxScreenshotCallback s_screenshotCallback;
 }
 
 BgfxBackend::~BgfxBackend()
@@ -158,12 +178,6 @@ bool BgfxBackend::Init(void* windowHandle, int width, int height, bool windowed)
 	// Single-threaded mode: call renderFrame before init so bgfx doesn't
 	// spawn its own render thread.
 	bgfx::renderFrame();
-
-	// Register a minimal CallbackI whose `screenShot` handler writes TGA to
-	// disk. The shared instance lives for the lifetime of the process —
-	// bgfx holds the pointer across the render thread and calls into it
-	// during bgfx::frame().
-	static BgfxScreenshotCallback s_screenshotCallback;
 
 	bgfx::Init init;
 #if defined(__linux__) && !BGFX_PLATFORM_SUPPORTS_SPIRV
@@ -375,17 +389,17 @@ void BgfxBackend::End_Scene(bool flip)
 		BgfxMacOSLayer::Fit_Layer_To_View(s_cached_nwh);
 #endif
 
-	// [PhaseD13c] log per-frame draw-call + triangle counts at logarithmic
-	// frame indices so we can see whether either grows over time.
+	// [PhaseD13c] per-frame draw-call + triangle counts (diagnostic opt-in).
 	{
 		++m_phaseD13cFrameIndex;
 		const unsigned f = m_phaseD13cFrameIndex;
+#ifdef BGFX_PHASE_DIAGNOSTICS
 		if (f == 1 || f == 30 || f == 60 || f == 120 || f == 300 ||
 		    f == 600 || f == 1200 || f == 1800 || f == 2400 || f == 3000) {
 			std::fprintf(stderr,
 				"[PhaseD13c:framedraw] frame=%u drawCalls=%u tris=%u "
 				"|mesh=%u/%u terrain=%u/%u particle=%u/%u tracks=%u/%u "
-				"roads=%u/%u bibs=%u/%u extraBlend=%u/%u unknown=%u/%u "
+				"roads=%u/%u bibs=%u/%u extraBlend=%u/%u ui2d=%u/%u unknown=%u/%u "
 				"(calls/tris)\n",
 				f, m_phaseD13cFrameDrawCalls, m_phaseD13cFrameTris,
 				m_phaseD13cSourceCalls[kSrcMeshDirect], m_phaseD13cSourceTris[kSrcMeshDirect],
@@ -395,8 +409,10 @@ void BgfxBackend::End_Scene(bool flip)
 				m_phaseD13cSourceCalls[kSrcRoads],      m_phaseD13cSourceTris[kSrcRoads],
 				m_phaseD13cSourceCalls[kSrcBibs],       m_phaseD13cSourceTris[kSrcBibs],
 				m_phaseD13cSourceCalls[kSrcExtraBlend], m_phaseD13cSourceTris[kSrcExtraBlend],
+				m_phaseD13cSourceCalls[kSrcUI2D],       m_phaseD13cSourceTris[kSrcUI2D],
 				m_phaseD13cSourceCalls[kSrcUnknown],    m_phaseD13cSourceTris[kSrcUnknown]);
 		}
+#endif
 		if (s_frameEndDiagnosticHook) {
 			s_frameEndDiagnosticHook(f);
 		}
@@ -419,10 +435,13 @@ void BgfxBackend::Clear(bool color, bool depth, const Vector4& clearColor, float
 	if (color) flags |= BGFX_CLEAR_COLOR;
 	if (depth) flags |= BGFX_CLEAR_DEPTH;
 
-	uint8_t r = static_cast<uint8_t>(clearColor.X * 255.0f);
-	uint8_t g = static_cast<uint8_t>(clearColor.Y * 255.0f);
-	uint8_t b = static_cast<uint8_t>(clearColor.Z * 255.0f);
-	uint8_t a = static_cast<uint8_t>(clearColor.W * 255.0f);
+	auto toByte = [](float c) -> uint8_t {
+		return static_cast<uint8_t>(std::clamp(c, 0.0f, 1.0f) * 255.0f + 0.5f);
+	};
+	uint8_t r = toByte(clearColor.X);
+	uint8_t g = toByte(clearColor.Y);
+	uint8_t b = toByte(clearColor.Z);
+	uint8_t a = toByte(clearColor.W);
 	uint32_t rgba = (uint32_t(r) << 24) | (uint32_t(g) << 16) | (uint32_t(b) << 8) | uint32_t(a);
 
 	// kView3D owns the backbuffer color/depth clear; kView2D was set to
@@ -486,8 +505,24 @@ uint64_t TranslateBlendFactor(ShaderStateDesc::BlendFactor b, bool isSrc)
 	case ShaderStateDesc::BLEND_INV_SRC_ALPHA:  return BGFX_STATE_BLEND_INV_SRC_ALPHA;
 	case ShaderStateDesc::BLEND_DST_COLOR:      return BGFX_STATE_BLEND_DST_COLOR;
 	case ShaderStateDesc::BLEND_INV_DST_COLOR:  return BGFX_STATE_BLEND_INV_DST_COLOR;
+	case ShaderStateDesc::BLEND_DST_ALPHA:      return BGFX_STATE_BLEND_DST_ALPHA;
+	case ShaderStateDesc::BLEND_INV_DST_ALPHA:  return BGFX_STATE_BLEND_INV_DST_ALPHA;
+	case ShaderStateDesc::BLEND_SRC_ALPHA_SAT:  return BGFX_STATE_BLEND_SRC_ALPHA_SAT;
 	}
 	return isSrc ? BGFX_STATE_BLEND_ONE : BGFX_STATE_BLEND_ZERO;
+}
+
+uint64_t TranslateBlendOp(ShaderStateDesc::BlendOp op)
+{
+	switch (op)
+	{
+	case ShaderStateDesc::BLEND_OP_ADD:         return BGFX_STATE_BLEND_EQUATION_ADD;
+	case ShaderStateDesc::BLEND_OP_SUBTRACT:    return BGFX_STATE_BLEND_EQUATION_SUB;
+	case ShaderStateDesc::BLEND_OP_REVSUBTRACT: return BGFX_STATE_BLEND_EQUATION_REVSUB;
+	case ShaderStateDesc::BLEND_OP_MIN:         return BGFX_STATE_BLEND_EQUATION_MIN;
+	case ShaderStateDesc::BLEND_OP_MAX:         return BGFX_STATE_BLEND_EQUATION_MAX;
+	}
+	return BGFX_STATE_BLEND_EQUATION_ADD;
 }
 
 uint64_t BuildStateMask(const ShaderStateDesc& s)
@@ -501,13 +536,18 @@ uint64_t BuildStateMask(const ShaderStateDesc& s)
 	// every 3D triangle gets back-face culled. Render2D quads with
 	// CULL_MODE_DISABLE on their shader skip via the (cullEnable) gate.
 	if (s.cullEnable)
-		state |= BGFX_STATE_CULL_CW;
-	// Blend: only encode when not the opaque default (ONE / ZERO).
-	if (!(s.srcBlend == ShaderStateDesc::BLEND_ONE && s.dstBlend == ShaderStateDesc::BLEND_ZERO))
+		state |= s.cullCCW ? BGFX_STATE_CULL_CCW : BGFX_STATE_CULL_CW;
+	// Blend: only encode when enabled and not the opaque default (ONE / ZERO / ADD).
+	if (s.blendEnable
+	    && !(s.srcBlend == ShaderStateDesc::BLEND_ONE
+	         && s.dstBlend == ShaderStateDesc::BLEND_ZERO
+	         && s.blendOp == ShaderStateDesc::BLEND_OP_ADD))
 	{
 		const uint64_t src = TranslateBlendFactor(s.srcBlend, true);
 		const uint64_t dst = TranslateBlendFactor(s.dstBlend, false);
 		state |= BGFX_STATE_BLEND_FUNC(src, dst);
+		if (s.blendOp != ShaderStateDesc::BLEND_OP_ADD)
+			state |= BGFX_STATE_BLEND_EQUATION(TranslateBlendOp(s.blendOp));
 	}
 	return state;
 }
@@ -519,6 +559,16 @@ uint32_t AttrMaskFromLayout(const VertexLayoutDesc& d)
 	for (uint16_t i = 0; i < d.attrCount; ++i)
 		mask |= (1u << d.attrs[i].semantic);
 	return mask;
+}
+
+bool LayoutColor0IsBGRA(const VertexLayoutDesc& d)
+{
+	for (uint16_t i = 0; i < d.attrCount; ++i)
+	{
+		if (d.attrs[i].semantic == VertexAttributeDesc::SEM_COLOR0)
+			return (d.attrs[i].type == VertexAttributeDesc::TYPE_UINT8_BGRA_NORMALIZED);
+	}
+	return false;
 }
 
 void TranslateLayout(const VertexLayoutDesc& d, bgfx::VertexLayout& out)
@@ -541,7 +591,8 @@ void TranslateLayout(const VertexLayoutDesc& d, bgfx::VertexLayout& out)
 		case VertexAttributeDesc::SEM_TEXCOORD1: bgfxAttr = bgfx::Attrib::TexCoord1; break;
 		default: break;
 		}
-		const bool normalized = (a.type == VertexAttributeDesc::TYPE_UINT8_NORMALIZED);
+		const bool normalized = (a.type == VertexAttributeDesc::TYPE_UINT8_NORMALIZED
+		                      || a.type == VertexAttributeDesc::TYPE_UINT8_BGRA_NORMALIZED);
 		const bgfx::AttribType::Enum bgfxType =
 			normalized ? bgfx::AttribType::Uint8 : bgfx::AttribType::Float;
 		out.add(bgfxAttr, a.count, bgfxType, normalized);
@@ -596,6 +647,13 @@ void BgfxBackend::InitPipelineResources()
 	m_uSampler2      = bgfx::createUniform("s_texture2",      bgfx::UniformType::Sampler);
 	m_uSampler3      = bgfx::createUniform("s_texture3",      bgfx::UniformType::Sampler);
 	m_uCloudParams   = bgfx::createUniform("u_cloudParams",   bgfx::UniformType::Vec4);
+	// World-space shroud (stage 4) + color/material uniforms.
+	m_uSamplerShroud = bgfx::createUniform("s_shroud",        bgfx::UniformType::Sampler);
+	m_uShroudParams  = bgfx::createUniform("u_shroudParams",  bgfx::UniformType::Vec4);
+	m_uColorFlags    = bgfx::createUniform("u_colorFlags",    bgfx::UniformType::Vec4);
+	m_uMatAmbient    = bgfx::createUniform("u_matAmbient",    bgfx::UniformType::Vec4);
+	m_uMatEmissive   = bgfx::createUniform("u_matEmissive",   bgfx::UniformType::Vec4);
+	m_uSceneAmbient  = bgfx::createUniform("u_sceneAmbient",  bgfx::UniformType::Vec4);
 
 	// 2×2 white placeholder so the textured/lit programs have something to
 	// sample until Phase 5i brings real texture upload.
@@ -649,7 +707,13 @@ void BgfxBackend::DestroyPipelineResources()
 		}
 	}
 	m_ownedTextures.clear();
+	m_liveTextures.clear();
+	m_textureSizes.clear();
 	m_textureMipCounts.clear();
+	m_shroudTexHandle = 0;
+	m_shroudParams[0] = m_shroudParams[1] = m_shroudParams[2] = m_shroudParams[3] = 0.0f;
+	m_hasSceneAmbient = false;
+	m_sceneAmbient[0] = m_sceneAmbient[1] = m_sceneAmbient[2] = 0.0f;
 	for (unsigned i = 0; i < kMaxTextureStages; ++i)
 	{
 		m_stageTexture[i] = 0;
@@ -679,6 +743,12 @@ void BgfxBackend::DestroyPipelineResources()
 	if (bgfx::isValid(m_uSampler2))           bgfx::destroy(m_uSampler2);
 	if (bgfx::isValid(m_uSampler3))           bgfx::destroy(m_uSampler3);
 	if (bgfx::isValid(m_uCloudParams))        bgfx::destroy(m_uCloudParams);
+	if (bgfx::isValid(m_uSamplerShroud))      bgfx::destroy(m_uSamplerShroud);
+	if (bgfx::isValid(m_uShroudParams))       bgfx::destroy(m_uShroudParams);
+	if (bgfx::isValid(m_uColorFlags))         bgfx::destroy(m_uColorFlags);
+	if (bgfx::isValid(m_uMatAmbient))         bgfx::destroy(m_uMatAmbient);
+	if (bgfx::isValid(m_uMatEmissive))        bgfx::destroy(m_uMatEmissive);
+	if (bgfx::isValid(m_uSceneAmbient))       bgfx::destroy(m_uSceneAmbient);
 	if (bgfx::isValid(m_placeholderTexture)) bgfx::destroy(m_placeholderTexture);
 	if (bgfx::isValid(m_currentVB))          bgfx::destroy(m_currentVB);
 	if (bgfx::isValid(m_currentIB))          bgfx::destroy(m_currentIB);
@@ -690,6 +760,8 @@ void BgfxBackend::DestroyPipelineResources()
 	m_uLightSpecArr = m_uMaterialSpec = m_uCutoutRef = BGFX_INVALID_HANDLE;
 	m_uFogColor = m_uFogRange = BGFX_INVALID_HANDLE;
 	m_uSampler2 = m_uSampler3 = m_uCloudParams = BGFX_INVALID_HANDLE;
+	m_uSamplerShroud = m_uShroudParams = m_uColorFlags = BGFX_INVALID_HANDLE;
+	m_uMatAmbient = m_uMatEmissive = m_uSceneAmbient = BGFX_INVALID_HANDLE;
 	m_terrainCloudParams[0] = m_terrainCloudParams[1] = 0.f;
 	m_terrainCloudParams[2] = m_terrainCloudParams[3] = 0.f;
 	m_placeholderTexture = BGFX_INVALID_HANDLE;
@@ -705,44 +777,26 @@ void BgfxBackend::Set_World_Transform(const float m[16])
 
 void BgfxBackend::Set_View_Transform(const float m[16])
 {
-	// Phase D17 — route particle draws to the kView3DPart slot so the
-	// PointGroupClass identity-poke (vertex_loc is already in view space
-	// after CPU pre-transform) doesn't clobber the camera matrix that
-	// kView3D's mesh/terrain submits depend on.
-	if (m_phaseD13cSourceTag == IRenderBackend::kSrcParticle && !m_active2D) {
-		std::memcpy(m_view3DPartMtx, m, sizeof(m_view3DPartMtx));
-		m_view3DPartDirty = true;
-		return;
-	}
-	// Phase G2 — generalize the kView3DPart route to ANY identity-view 3D draw.
-	// LineGroup, SegLineRenderer, StreakRender, W3DSnow, W3DSmudge, Dazzle all
-	// pre-transform their vertices to view space and push VIEW=identity without
-	// tagging as kSrcParticle. Without this guard the identity matrix lands in
-	// kView3D's slot and clobbers the camera matrix at frame() time — the entire
-	// 3D viewport renders black for the rest of the frame whenever any of these
-	// effects are active (e.g., the selection bracket on a building or rally
-	// point line). Set m_lastNonUIViewIsIdentity so ApplyDrawState routes the
-	// corresponding draw to kView3DPart and the line/sprite vertices land in
-	// the right slot.
+	const bool isUI2D = (m_phaseD13cSourceTag == IRenderBackend::kSrcUI2D);
+
+	// Phase G2 — route ANY identity-view backbuffer 3D draw to kView3DPart
+	// (PointGroupClass particles, LineGroup, SegLineRenderer, StreakRender,
+	// W3DSnow, W3DSmudge, Dazzle) so the identity matrix never clobbers
+	// kView3D's camera matrix, and non-identity camera restores (even while
+	// kSrcParticle is still set) never clobber kView3DPart's identity matrix.
+	// When rendering into an offscreen RT (m_currentView != 0), all draws
+	// share that RT's single view, so update the active matrix directly.
 	const bool isIdentity = (m[0]==1.0f && m[1]==0.0f && m[2]==0.0f && m[3]==0.0f
 	                      && m[4]==0.0f && m[5]==1.0f && m[6]==0.0f && m[7]==0.0f
 	                      && m[8]==0.0f && m[9]==0.0f && m[10]==1.0f && m[11]==0.0f
 	                      && m[12]==0.0f && m[13]==0.0f && m[14]==0.0f && m[15]==1.0f);
-	if (isIdentity && !m_active2D && m_phaseD13cSourceTag != IRenderBackend::kSrcUI2D) {
-		std::memcpy(m_view3DPartMtx, m, sizeof(m_view3DPartMtx));
+	if (m_currentView == 0 && isIdentity && !isUI2D) {
+		std::memcpy(m_view3DPartMtx, kIdentity4x4, sizeof(m_view3DPartMtx));
 		m_view3DPartDirty = true;
 		m_lastNonUIViewIsIdentity = true;
 		return;
 	}
 	m_lastNonUIViewIsIdentity = false;
-	// Phase F — when Render2DClass tagged this submit as 2D-UI, route into
-	// the 2D slot regardless of m_active2D. When the caller is anything
-	// else (3D mesh, terrain, particle in 2D-active mode), route into the
-	// 3D slot regardless of m_active2D. The proj[15]==1 heuristic alone
-	// can't distinguish "scrolling-only frame, no PROJECTION push" from
-	// "real 2D mode" and was clobbering m_view3DMtx with the prior 2D
-	// pass's identity.
-	const bool isUI2D = (m_phaseD13cSourceTag == IRenderBackend::kSrcUI2D);
 	if (isUI2D) {
 		std::memcpy(m_view2DMtx, m, sizeof(m_view2DMtx));
 		m_view2DDirty = true;
@@ -754,41 +808,36 @@ void BgfxBackend::Set_View_Transform(const float m[16])
 
 void BgfxBackend::Set_Projection_Transform(const float m[16])
 {
-	// proj[15]==1 → ortho or identity (Render2DClass uses both as 2D);
-	// proj[15]==0 → perspective. The DX8 apply order is
-	// WORLD → VIEW → PROJECTION and Render2DClass also pushes VIEW
-	// before PROJECTION — the latch is current by the time
-	// ApplyDrawState consumes it.
-	// Phase F — m_active2D is now derived from the source tag, not the
-	// proj[15]==1 heuristic. Render2DClass::Render tags itself as kSrcUI2D
-	// for both the identity view+proj setup and the post-draw restore, so
-	// the dx8wrapper restored 3D camera+persp arriving on the next 3D
-	// mesh's Apply lands cleanly in the 3D slot even if no
-	// PROJECTION_CHANGED fires that frame. Keep m_active2D as a public
-	// observable for legacy ApplyDrawState routing, but anchor it to the
-	// tag now.
+	// WW3D2 and D3D-style callers supply [0, 1] clip-space Z. OpenGL requires
+	// [-1, 1] (homogeneousDepth == true): remap z' = 2*z - w.
+	float proj[16];
+	std::memcpy(proj, m, sizeof(proj));
+	if (m_initialized && bgfx::getCaps()->homogeneousDepth)
+	{
+		proj[2]  = 2.0f * proj[2]  - proj[3];
+		proj[6]  = 2.0f * proj[6]  - proj[7];
+		proj[10] = 2.0f * proj[10] - proj[11];
+		proj[14] = 2.0f * proj[14] - proj[15];
+	}
+
 	const bool isUI2D = (m_phaseD13cSourceTag == IRenderBackend::kSrcUI2D);
 	m_active2D = isUI2D;
 
-	// Phase D17 — particle draws share the camera's perspective projection;
-	// store it on the kView3DPart slot too. PointGroupClass::Render doesn't
-	// emit its own projection, so this captures whatever the most recent
-	// 3D draw set up.
 	if (m_phaseD13cSourceTag == IRenderBackend::kSrcParticle && !m_active2D) {
-		std::memcpy(m_proj3DPartMtx, m, sizeof(m_proj3DPartMtx));
+		std::memcpy(m_proj3DPartMtx, proj, sizeof(m_proj3DPartMtx));
 		m_view3DPartDirty = true;
 		return;
 	}
 
 	if (isUI2D) {
-		std::memcpy(m_proj2DMtx, m, sizeof(m_proj2DMtx));
+		std::memcpy(m_proj2DMtx, proj, sizeof(m_proj2DMtx));
 		m_view2DDirty = true;
 	} else {
-		std::memcpy(m_proj3DMtx, m, sizeof(m_proj3DMtx));
+		std::memcpy(m_proj3DMtx, proj, sizeof(m_proj3DMtx));
 		m_view3DDirty = true;
 		// Mirror the latest 3D camera projection into the particle slot so
 		// kView3DPart projects the same as kView3D when particles arrive.
-		std::memcpy(m_proj3DPartMtx, m, sizeof(m_proj3DPartMtx));
+		std::memcpy(m_proj3DPartMtx, proj, sizeof(m_proj3DPartMtx));
 		m_view3DPartDirty = true;
 	}
 }
@@ -807,12 +856,27 @@ void BgfxBackend::Set_Light(unsigned index, const LightDesc* light)
 {
 	// Phase 5l — 4 slots. `light == nullptr` disables the slot; otherwise the
 	// descriptor is copied and slot 0's `ambient` field is treated as the
-	// scene-global ambient term by the multi-lit shader.
+	// scene-global ambient term by the multi-lit shader when RGB scene ambient
+	// has not been set.
 	if (index >= kMaxLights)
 		return;
 	m_lightEnabled[index] = (light != nullptr);
 	if (light)
 		m_lights[index] = *light;
+}
+
+void BgfxBackend::Set_Scene_Ambient(const float rgb[3])
+{
+	if (!rgb)
+	{
+		m_hasSceneAmbient = false;
+		m_sceneAmbient[0] = m_sceneAmbient[1] = m_sceneAmbient[2] = 0.0f;
+		return;
+	}
+	m_hasSceneAmbient = true;
+	m_sceneAmbient[0] = rgb[0];
+	m_sceneAmbient[1] = rgb[1];
+	m_sceneAmbient[2] = rgb[2];
 }
 
 // --- Phase 5i texture management ---------------------------------------------
@@ -826,12 +890,10 @@ uintptr_t BgfxBackend::Create_Texture_RGBA8(const void* pixels,
 		return 0;
 	InitPipelineResources();
 
-	uint64_t flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
-	// Point-sample without mips; trilinear with mips for a more game-like look.
-	if (!mipmap)
-	{
-		flags |= BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_MIP_POINT;
-	}
+	// Default creation flags: bilinear + wrap (matches D3D8 defaults; per-stage
+	// sampler state from Set_Sampler_State overrides when set). Only force
+	// MIP_POINT when there are no mip levels past 0.
+	const uint64_t flags = mipmap ? 0 : BGFX_SAMPLER_MIP_POINT;
 
 	const bool hasMips = mipmap;
 
@@ -856,6 +918,8 @@ uintptr_t BgfxBackend::Create_Texture_RGBA8(const void* pixels,
 	auto* owned = new bgfx::TextureHandle(handle);
 	m_ownedTextures.push_back(owned);
 	const uintptr_t result = reinterpret_cast<uintptr_t>(owned);
+	m_liveTextures.insert(result);
+	m_textureSizes[result] = { width, height };
 
 	// Phase 5h.36 — record mip count. `mipmap==true` allocates a full chain
 	// down to 1x1; `mipmap==false` → 1 level.
@@ -884,6 +948,8 @@ void BgfxBackend::Update_Texture_RGBA8(uintptr_t handle,
 	// unallocated handles). bgfx::updateTexture2D copies the data before
 	// returning; callers can free their buffer immediately.
 	if (!m_initialized || handle == 0 || pixels == nullptr || width == 0 || height == 0)
+		return;
+	if (m_liveTextures.find(handle) == m_liveTextures.end())
 		return;
 
 	auto* owned = reinterpret_cast<bgfx::TextureHandle*>(handle);
@@ -1010,9 +1076,8 @@ uintptr_t BgfxBackend::Create_Texture_From_Memory(const void* data, uint32_t siz
 		},
 		image);
 
-	uint64_t flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
-	if (!hasMips)
-		flags |= BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_MIP_POINT;
+	// Default bilinear + wrap; MIP_POINT only when there is no mip chain.
+	const uint64_t flags = hasMips ? 0 : BGFX_SAMPLER_MIP_POINT;
 
 	bgfx::TextureHandle handle = bgfx::createTexture2D(
 		texW, texH, hasMips, 1, texFmt, flags, mem);
@@ -1027,6 +1092,8 @@ uintptr_t BgfxBackend::Create_Texture_From_Memory(const void* data, uint32_t siz
 	auto* owned = new bgfx::TextureHandle(handle);
 	m_ownedTextures.push_back(owned);
 	const uintptr_t result = reinterpret_cast<uintptr_t>(owned);
+	m_liveTextures.insert(result);
+	m_textureSizes[result] = { texW, texH };
 
 	// Phase 5h.36 — record the active mip count (>=1).
 	m_textureMipCounts[result] = effectiveMips;
@@ -1059,8 +1126,12 @@ void BgfxBackend::Destroy_Texture(uintptr_t handle)
 			m_stageSamplerFlags[i] = UINT32_MAX;
 		}
 	}
+	if (m_shroudTexHandle == handle)
+		m_shroudTexHandle = 0;
 
-	// Phase 5h.36 — drop any mip-count bookkeeping.
+	// Phase 5h.36 — drop any mip-count and size bookkeeping.
+	m_liveTextures.erase(handle);
+	m_textureSizes.erase(handle);
 	m_textureMipCounts.erase(handle);
 }
 
@@ -1068,6 +1139,19 @@ uint8_t BgfxBackend::Texture_Mip_Count(uintptr_t handle)
 {
 	auto it = m_textureMipCounts.find(handle);
 	return (it == m_textureMipCounts.end()) ? uint8_t(0) : it->second;
+}
+
+void BgfxBackend::Get_Texture_Size(uintptr_t handle, uint16_t& outW, uint16_t& outH)
+{
+	auto it = m_textureSizes.find(handle);
+	if (it == m_textureSizes.end())
+	{
+		outW = 0;
+		outH = 0;
+		return;
+	}
+	outW = it->second.first;
+	outH = it->second.second;
 }
 
 void BgfxBackend::Set_Texture(unsigned stage, uintptr_t handle)
@@ -1328,10 +1412,12 @@ bool BgfxBackend::Capture_Render_Target(uintptr_t handle, void* pixels, uint32_t
 	return false;
 }
 
-bool BgfxBackend::Request_Back_Buffer_Screenshot(const char* path)
+bool BgfxBackend::Request_Back_Buffer_Screenshot(const char* path, int jpegQuality)
 {
 	if (!m_initialized || !path || !*path)
 		return false;
+
+	s_screenshotCallback.setJpegQuality(jpegQuality);
 
 	// BGFX_INVALID_HANDLE (the zero-init FrameBufferHandle sentinel) means
 	// "default backbuffer" — bgfx will deliver the pixels to our CallbackI
@@ -1361,6 +1447,7 @@ void BgfxBackend::Set_Vertex_Buffer(const void* data,
 
 	m_currentVBDesc = layout;
 	m_vbAttrMask = AttrMaskFromLayout(layout);
+	m_vbColor0IsBGRA = LayoutColor0IsBGRA(layout);
 	TranslateLayout(layout, m_currentVBLayout);
 
 	const uint32_t byteSize = static_cast<uint32_t>(layout.stride) * vertexCount;
@@ -1414,6 +1501,7 @@ void BgfxBackend::Set_Viewport(int16_t x, int16_t y, uint16_t width, uint16_t he
 		{
 			bgfx::setViewRect(kView3D,     0, 0, w, h);
 			bgfx::setViewRect(kView3DPart, 0, 0, w, h);
+			bgfx::setViewRect(kView2D,     0, 0, w, h);
 		}
 		return;
 	}
@@ -1448,8 +1536,15 @@ void BgfxBackend::Set_Viewport(int16_t x, int16_t y, uint16_t width, uint16_t he
 	uint16_t oh = sh <= 0 ? 0 : static_cast<uint16_t>(sh);
 	if (m_currentView == 0)
 	{
-		bgfx::setViewRect(kView3D,     ox, oy, ow, oh);
-		bgfx::setViewRect(kView3DPart, ox, oy, ow, oh);
+		if (m_active2D || m_phaseD13cSourceTag == IRenderBackend::kSrcUI2D)
+		{
+			bgfx::setViewRect(kView2D, ox, oy, ow, oh);
+		}
+		else
+		{
+			bgfx::setViewRect(kView3D,     ox, oy, ow, oh);
+			bgfx::setViewRect(kView3DPart, ox, oy, ow, oh);
+		}
 	}
 	else
 	{
@@ -1492,11 +1587,11 @@ static bgfx::ProgramHandle SelectProgram(uint32_t attrMask,
 	// the caller explicitly bound a second texture and supplied a UV1 stream.
 	if (shader.texturingEnable && hasStage1 && hasUV0 && hasUV1)
 		return tex2;
-	// Phase 5l — N-slot directional lighting whenever a caller enabled
-	// useLighting and supplied a normal + UV0. Single-light callers land here
-	// too; their unused slots upload as zero-color so the accumulation loop
-	// collapses to the single-light case.
-	if (material.useLighting && hasNormal && hasUV0)
+	// Phase 5l — N-slot directional/point/spot lighting whenever a caller enabled
+	// useLighting and supplied normals (even untextured lit meshes land here;
+	// ApplyDrawState binds the 2x2 white placeholder when texturing is disabled
+	// or UV0 is absent).
+	if (material.useLighting && hasNormal)
 		return texMLit;
 	if (shader.texturingEnable && hasUV0)
 		return tex;
@@ -1505,20 +1600,22 @@ static bgfx::ProgramHandle SelectProgram(uint32_t attrMask,
 	return solid;
 }
 
-bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
+bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask, bool color0IsBGRA)
 {
 	// Phase D part 4 — split backbuffer view between 3D and 2D content.
-	// When an RT is bound (m_currentView != 0) the RT owns its own view
-	// ID; both 3D and 2D draws to that RT submit to it (Phase D5+ may
-	// revisit). On the backbuffer we route 3D submits to kView3D and 2D
-	// submits to kView2D so the per-view setViewTransform doesn't collide.
 	uint16_t targetView;
 	if (m_currentView != 0)
 	{
 		targetView = m_currentView;
-		// RTs render 3D content in production today; reuse the 3D dirty
-		// flag to force a re-upload after Set_Render_Target.
-		if (m_view3DDirty) {
+		if (m_active2D)
+		{
+			if (m_view2DDirty) {
+				bgfx::setViewTransform(targetView, m_view2DMtx, m_proj2DMtx);
+				m_view2DDirty = false;
+			}
+		}
+		else if (m_view3DDirty)
+		{
 			bgfx::setViewTransform(targetView, m_view3DMtx, m_proj3DMtx);
 			m_view3DDirty = false;
 		}
@@ -1531,16 +1628,11 @@ bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
 			m_view2DDirty = false;
 		}
 	}
-	else if (m_phaseD13cSourceTag == IRenderBackend::kSrcParticle || m_lastNonUIViewIsIdentity)
+	else if (m_lastNonUIViewIsIdentity)
 	{
-		// Phase D17 — PointGroupClass particles. Pre-transformed-to-view-space
-		// vertices need IDENTITY view here; routing them through the
-		// dedicated kView3DPart prevents that identity matrix from
-		// retroactively erasing kView3D's camera at frame() time.
-		// Phase G2 — also route here whenever the latest non-UI view write was
-		// identity. Catches LineGroup, SegLineRenderer, StreakRender, W3DSnow,
-		// W3DSmudge, Dazzle and any future caller that pre-transforms to view
-		// space without tagging as kSrcParticle.
+		// Pre-transformed-to-view-space 3D draws (particles, lines, streaks,
+		// snow, dazzles) route to kView3DPart with an identity view matrix so
+		// they never clobber kView3D's camera matrix.
 		targetView = kView3DPart;
 		if (m_view3DPartDirty) {
 			bgfx::setViewTransform(targetView, m_view3DPartMtx, m_proj3DPartMtx);
@@ -1559,6 +1651,8 @@ bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
 
 	bgfx::setTransform(m_worldMtx);
 
+	const bool hasColor0 = (attrMask & (1u << VertexAttributeDesc::SEM_COLOR0))    != 0;
+	const bool hasUV0    = (attrMask & (1u << VertexAttributeDesc::SEM_TEXCOORD0)) != 0;
 	const bool hasStage1 = (m_stageTexture[1] != 0);
 	const bgfx::ProgramHandle prog = SelectProgram(
 		attrMask, m_shader, m_material, hasStage1, m_terrainPassActive,
@@ -1566,8 +1660,7 @@ bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
 		m_progTerrain);
 
 	// u_solidColor doubles as the "material diffuse × opacity" push for the
-	// unlit solid program. The textured programs read color from the vertex
-	// stream (vcolor) or texture × vertex color (tex / tex_mlit).
+	// unlit solid program and lit meshes.
 	const float solidColor[4] = {
 		m_material.diffuse[0],
 		m_material.diffuse[1],
@@ -1575,6 +1668,19 @@ bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
 		m_material.opacity
 	};
 	bgfx::setUniform(m_uSolidColor, solidColor);
+
+	// Color stream metadata: .x = 1 when layout lacks Color0 (substitute white),
+	// .y = 1 when Color0 is packed as D3DCOLOR (BGRA byte order).
+	if (prog.idx != m_progSolid.idx)
+	{
+		const float colorFlags[4] = {
+			hasColor0 ? 0.0f : 1.0f,
+			(hasColor0 && color0IsBGRA) ? 1.0f : 0.0f,
+			0.0f,
+			0.0f
+		};
+		bgfx::setUniform(m_uColorFlags, colorFlags);
+	}
 
 	// Phase 5l — upload the full 4-slot light arrays only when the multi-lit
 	// program is actually selected. Disabled slots zero-fill their color so
@@ -1641,21 +1747,42 @@ bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
 		bgfx::setUniform(m_uLightSpotArr,  spots,     kMaxLights);
 		bgfx::setUniform(m_uLightSpecArr,  specs,     kMaxLights);
 
-		// Material specular (rgb + shininess). Uploaded whenever mlit is
-		// selected so a 0-color descriptor still zeros last-frame state.
+		// Material specular (rgb + shininess), zeroed when ShaderClass disables
+		// the secondary gradient (D3DRS_SPECULARENABLE == FALSE).
+		const float specScale = m_shader.specularEnable ? 1.0f : 0.0f;
 		const float matSpec[4] = {
-			m_material.specularColor[0],
-			m_material.specularColor[1],
-			m_material.specularColor[2],
+			m_material.specularColor[0] * specScale,
+			m_material.specularColor[1] * specScale,
+			m_material.specularColor[2] * specScale,
 			m_material.specularPower
 		};
 		bgfx::setUniform(m_uMaterialSpec, matSpec);
+
+		const float matAmbient[4] = {
+			m_material.ambient[0],
+			m_material.ambient[1],
+			m_material.ambient[2],
+			m_hasSceneAmbient ? 1.0f : 0.0f
+		};
+		const float matEmissive[4] = {
+			m_material.emissive[0],
+			m_material.emissive[1],
+			m_material.emissive[2],
+			0.0f
+		};
+		const float sceneAmbient[4] = {
+			m_sceneAmbient[0],
+			m_sceneAmbient[1],
+			m_sceneAmbient[2],
+			0.0f
+		};
+		bgfx::setUniform(m_uMatAmbient,   matAmbient);
+		bgfx::setUniform(m_uMatEmissive,  matEmissive);
+		bgfx::setUniform(m_uSceneAmbient, sceneAmbient);
 	}
 
-	// Phase 5n — cutout threshold. Only the three textured programs
-	// (tex / tex_mlit / tex2) declare `u_cutoutRef`; the solid / vcolor
-	// programs discard nothing. Passing zero keeps the discard branch cold
-	// for callers that don't use alpha-test (alpha is always >= 0).
+	// Phase 5n — cutout threshold. Only the four textured programs
+	// (tex / tex_mlit / tex2 / terrain) declare `u_cutoutRef`.
 	const bool isTexturedProg = (prog.idx == m_progTex.idx)
 	                         || (prog.idx == m_progTexMLit.idx)
 	                         || (prog.idx == m_progTex2.idx)
@@ -1667,12 +1794,7 @@ bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
 		bgfx::setUniform(m_uCutoutRef, alphaRef);
 	}
 
-	// Phase 5o — linear vertex fog. All five uber programs declare
-	// u_fogColor + u_fogRange, so the upload is unconditional. `.z` carries
-	// the enable flag; the vertex shader's `mix(1.0, fogFactor, enable)`
-	// drops to 1.0 (no fog) when disabled. fogEnd - fogStart is clamped by
-	// max(range, 0.001) in the shader so zero-init uniforms on a never-
-	// configured caller stay NaN-free.
+	// Phase 5o — linear vertex fog. All programs declare u_fogColor + u_fogRange.
 	{
 		const float fogColor[4] = {
 			m_shader.fogColor[0], m_shader.fogColor[1], m_shader.fogColor[2], 0.0f
@@ -1687,20 +1809,55 @@ bgfx::ProgramHandle BgfxBackend::ApplyDrawState(uint32_t attrMask)
 		bgfx::setUniform(m_uFogRange, fogRange);
 	}
 
-	// Bind stage 0 — fall back to the built-in 2×2 white placeholder when
-	// nothing is bound so programs that sample never read garbage.
-	// Phase 5h.34: per-stage sampler flags from Set_Sampler_State override the
-	// texture's creation flags; `UINT32_MAX` (initial default) tells bgfx to
-	// use the texture's creation flags while `0` explicitly selects linear+wrap.
+	// Bind stage 0 & stage 4 (world-space shroud) only for textured programs.
+	// When texturing is disabled or UV0 is absent (e.g. untextured lit mesh),
+	// bind the 2×2 white placeholder on stage 0 so albedo = (1,1,1,1).
+	if (isTexturedProg)
 	{
 		bgfx::TextureHandle bound = m_placeholderTexture;
-		if (m_stageTexture[0] != 0)
+		uint32_t samplerFlags = m_stageSamplerFlags[0];
+		if (m_shader.texturingEnable && hasUV0 && m_stageTexture[0] != 0)
 		{
 			auto* owned = reinterpret_cast<bgfx::TextureHandle*>(m_stageTexture[0]);
 			if (bgfx::isValid(*owned))
 				bound = *owned;
 		}
-		bgfx::setTexture(0, m_uSampler, bound, m_stageSamplerFlags[0]);
+		else
+		{
+			samplerFlags = UINT32_MAX;
+		}
+		bgfx::setTexture(0, m_uSampler, bound, samplerFlags);
+
+		// World-space fog-of-war shroud on stage 4: active only for 3D world-
+		// space draws (kView3D), and skipped for multiplicative blends (which
+		// multiply over an already-shrouded framebuffer).
+		const bool isMultiplicative = m_shader.blendEnable && (
+			(m_shader.srcBlend == ShaderStateDesc::BLEND_DST_COLOR && m_shader.dstBlend == ShaderStateDesc::BLEND_ZERO) ||
+			(m_shader.srcBlend == ShaderStateDesc::BLEND_ZERO      && m_shader.dstBlend == ShaderStateDesc::BLEND_SRC_COLOR) ||
+			(m_shader.srcBlend == ShaderStateDesc::BLEND_DST_COLOR && m_shader.dstBlend == ShaderStateDesc::BLEND_SRC_COLOR));
+		if (targetView == kView3D && !isMultiplicative && m_shroudTexHandle != 0
+		    && m_liveTextures.find(m_shroudTexHandle) != m_liveTextures.end())
+		{
+			auto* shroudOwned = reinterpret_cast<bgfx::TextureHandle*>(m_shroudTexHandle);
+			if (bgfx::isValid(*shroudOwned))
+			{
+				bgfx::setTexture(4, m_uSamplerShroud, *shroudOwned,
+					BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIP_POINT);
+				bgfx::setUniform(m_uShroudParams, m_shroudParams);
+			}
+			else
+			{
+				static const float kZeroShroud[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+				bgfx::setTexture(4, m_uSamplerShroud, m_placeholderTexture);
+				bgfx::setUniform(m_uShroudParams, kZeroShroud);
+			}
+		}
+		else
+		{
+			static const float kZeroShroud[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+			bgfx::setTexture(4, m_uSamplerShroud, m_placeholderTexture);
+			bgfx::setUniform(m_uShroudParams, kZeroShroud);
+		}
 	}
 
 	// Phase 5k / D5 — only the two-stage programs (tex2, terrain) declare
@@ -1764,7 +1921,7 @@ void BgfxBackend::Draw_Indexed(unsigned /*minVertexIndex*/,
 	    || !bgfx::isValid(m_currentVB) || !bgfx::isValid(m_currentIB))
 		return;
 
-	const bgfx::ProgramHandle prog = ApplyDrawState(m_vbAttrMask);
+	const bgfx::ProgramHandle prog = ApplyDrawState(m_vbAttrMask, m_vbColor0IsBGRA);
 	bgfx::setVertexBuffer(0, m_currentVB);
 	bgfx::setIndexBuffer(m_currentIB, startIndex, primitiveCount * 3);
 	bgfx::submit(m_pendingSubmitView, prog);
@@ -1775,7 +1932,7 @@ void BgfxBackend::Draw(unsigned startVertex, unsigned primitiveCount)
 	if (!m_initialized || !m_pipelineInit || !bgfx::isValid(m_currentVB))
 		return;
 
-	const bgfx::ProgramHandle prog = ApplyDrawState(m_vbAttrMask);
+	const bgfx::ProgramHandle prog = ApplyDrawState(m_vbAttrMask, m_vbColor0IsBGRA);
 	bgfx::setVertexBuffer(0, m_currentVB, startVertex, primitiveCount * 3);
 	bgfx::submit(m_pendingSubmitView, prog);
 }
@@ -1833,7 +1990,7 @@ void BgfxBackend::Draw_Triangles_Dynamic(const void* verts,
 		std::memcpy(tib.data, indices, indexCount * sizeof(uint16_t));
 	}
 
-	const bgfx::ProgramHandle prog = ApplyDrawState(attrMask);
+	const bgfx::ProgramHandle prog = ApplyDrawState(attrMask, LayoutColor0IsBGRA(layout));
 	bgfx::setVertexBuffer(0, &tvb);
 	if (indexed)
 		bgfx::setIndexBuffer(&tib);
@@ -1846,6 +2003,7 @@ void BgfxBackend::DrawSmokeTriangle()
 {
 	if (!m_initialized)
 		return;
+	InitPipelineResources();
 
 	if (!m_smokeInit)
 	{
@@ -1899,9 +2057,17 @@ void BgfxBackend::DrawSmokeTriangle()
 	std::memcpy(tvb.data, kVerts, sizeof(kVerts));
 	std::memcpy(tib.data, kIdx,   sizeof(kIdx));
 
+	static const float kSmokeNoColor0[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+	static const float kSmokeZero[4]     = { 0.0f, 0.0f, 0.0f, 0.0f };
+	bgfx::setUniform(m_uColorFlags,   kSmokeNoColor0);
+	bgfx::setUniform(m_uFogRange,     kSmokeZero);
+	bgfx::setUniform(m_uFogColor,     kSmokeZero);
+	bgfx::setUniform(m_uCutoutRef,    kSmokeZero);
+	bgfx::setUniform(m_uShroudParams, kSmokeZero);
 	bgfx::setVertexBuffer(0, &tvb);
 	bgfx::setIndexBuffer(&tib);
 	bgfx::setTexture(0, m_smokeSampler, m_smokeTexture);
+	bgfx::setTexture(4, m_uSamplerShroud, m_placeholderTexture);
 	bgfx::setState(
 		BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A
 		| BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS
@@ -1983,6 +2149,7 @@ void BgfxBackend::DrawSmokeVColorQuad()
 {
 	if (!m_initialized)
 		return;
+	InitPipelineResources();
 
 	if (!m_vcolorInit)
 	{
@@ -2023,6 +2190,10 @@ void BgfxBackend::DrawSmokeVColorQuad()
 	std::memcpy(tvb.data, kVerts, sizeof(kVerts));
 	std::memcpy(tib.data, kIdx,   sizeof(kIdx));
 
+	static const float kVColorZero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	bgfx::setUniform(m_uColorFlags, kVColorZero);
+	bgfx::setUniform(m_uFogRange,   kVColorZero);
+	bgfx::setUniform(m_uFogColor,   kVColorZero);
 	bgfx::setVertexBuffer(0, &tvb);
 	bgfx::setIndexBuffer(&tib);
 	bgfx::setState(

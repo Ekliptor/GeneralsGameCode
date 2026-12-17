@@ -184,7 +184,7 @@ OpenALAudioFileCache::~OpenALAudioFileCache()
 	reset();
 }
 
-ALuint OpenALAudioFileCache::openBuffer(const AsciiString& path)
+ALuint OpenALAudioFileCache::openBuffer(const AsciiString& path, Bool countAgainstBudget)
 {
 	if (path.isEmpty()) {
 		return 0;
@@ -232,7 +232,9 @@ ALuint OpenALAudioFileCache::openBuffer(const AsciiString& path)
 		return 0;
 	}
 
-	evictIfNeeded(st.pcm.size());
+	if (countAgainstBudget) {
+		evictIfNeeded(st.pcm.size());
+	}
 
 	// Clear any sticky OpenAL error from unrelated calls before allocating.
 	(void)alGetError();
@@ -258,12 +260,15 @@ ALuint OpenALAudioFileCache::openBuffer(const AsciiString& path)
 	}
 
 	Entry entry;
-	entry.path     = path;
-	entry.buffer   = buffer;
-	entry.refCount = 1;
-	entry.byteSize = st.pcm.size();
-	entry.lastUsed = ++m_lruTick;
-	m_currentlyUsedSize += entry.byteSize;
+	entry.path            = path;
+	entry.buffer          = buffer;
+	entry.refCount        = 1;
+	entry.byteSize        = st.pcm.size();
+	entry.lastUsed        = ++m_lruTick;
+	entry.countedInBudget = countAgainstBudget;
+	if (countAgainstBudget) {
+		m_currentlyUsedSize += entry.byteSize;
+	}
 	m_entries.push_back(entry);
 	return buffer;
 }
@@ -277,7 +282,7 @@ void OpenALAudioFileCache::evictIfNeeded(size_t incomingBytes)
 		size_t victimIdx = m_entries.size();
 		uint64_t oldestTick = UINT64_MAX;
 		for (size_t i = 0; i < m_entries.size(); ++i) {
-			if (m_entries[i].refCount == 0 && m_entries[i].lastUsed < oldestTick) {
+			if (m_entries[i].countedInBudget && m_entries[i].refCount == 0 && m_entries[i].lastUsed < oldestTick) {
 				oldestTick = m_entries[i].lastUsed;
 				victimIdx = i;
 			}
@@ -302,12 +307,19 @@ void OpenALAudioFileCache::closeBuffer(ALuint buffer)
 	if (buffer == 0) {
 		return;
 	}
-	for (Entry& e : m_entries) {
-		if (e.buffer == buffer) {
-			if (e.refCount > 0) {
-				--e.refCount;
+	for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
+		if (it->buffer == buffer) {
+			if (it->refCount > 0) {
+				--it->refCount;
 			}
-			e.lastUsed = ++m_lruTick;
+			it->lastUsed = ++m_lruTick;
+			// Non-budgeted large buffers (AT_Music / AT_Streaming) are freed
+			// immediately when no longer referenced so they don't linger in RAM
+			// or thrash the small SFX cache budget.
+			if (!it->countedInBudget && it->refCount == 0) {
+				alDeleteBuffers(1, &it->buffer);
+				m_entries.erase(it);
+			}
 			return;
 		}
 	}

@@ -1,5 +1,5 @@
 $input  a_position, a_color0, a_texcoord0, a_texcoord1
-$output v_color0, v_texcoord0, v_texcoord1, v_fog, v_cloudUV, v_lightmapUV
+$output v_color0, v_texcoord0, v_texcoord1, v_fog, v_cloudUV, v_lightmapUV, v_shroudUV
 
 #include <bgfx_shader.sh>
 
@@ -37,18 +37,22 @@ $output v_color0, v_texcoord0, v_texcoord1, v_fog, v_cloudUV, v_lightmapUV
 
 uniform vec4 u_fogRange;
 uniform vec4 u_cloudParams;   // .xy = (xOff, yOff), .z = STRETCH_FACTOR
+uniform vec4 u_colorFlags;    // .x = 1 if no vertex color, .y = 1 if BGRA (D3DCOLOR)
+uniform vec4 u_shroudParams;  // .xy = (offsetX, offsetY), .zw = (invW, invH)
 
 void main()
 {
 	gl_Position = mul(u_modelViewProj, vec4(a_position, 1.0));
-	v_color0    = a_color0;
+	vec4 vcRaw  = mix(a_color0, vec4(1.0, 1.0, 1.0, 1.0), u_colorFlags.x);
+	v_color0    = mix(vcRaw, vcRaw.bgra, u_colorFlags.y);
 	v_texcoord0 = a_texcoord0;
 	v_texcoord1 = a_texcoord1;
 
-	// World-space XY → cloud / lightmap UV.
+	// World-space XY → cloud / lightmap / shroud UV.
 	vec4 worldPos = mul(u_model[0], vec4(a_position, 1.0));
 	v_cloudUV    = worldPos.xy * u_cloudParams.z + u_cloudParams.xy;
 	v_lightmapUV = worldPos.xy * u_cloudParams.z;
+	v_shroudUV   = (worldPos.xy + u_shroudParams.xy) * u_shroudParams.zw;
 
 	vec4  vp    = mul(u_modelView, vec4(a_position, 1.0));
 	float d     = abs(vp.z);

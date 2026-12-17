@@ -41,7 +41,9 @@
 #include "WWLib/chunkio.h"
 #include "predlod.h"
 #include "rinfo.h"
+#ifdef _WIN32
 #include <WWLib/win.h>
+#endif
 #include "WWMath/sphere.h"
 #include "boxrobj.h"
 

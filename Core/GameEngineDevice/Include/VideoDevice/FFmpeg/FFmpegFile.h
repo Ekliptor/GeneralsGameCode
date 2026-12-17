@@ -58,7 +58,7 @@ public:
 	void setUserData(void *user_data) { m_userData = user_data; }
 	// Read & decode a packet from the container. Note that we could/should split this step
 	Bool decodePacket();
-	void seekFrame(int frame_idx);
+	Bool seekFrame(int frame_idx);
 	Bool hasAudio() const;
 	Real getDurationMS() const;
 
@@ -75,6 +75,7 @@ public:
 	Int getCurrentFrame() const;
 	Int getPixelFormat() const;
 	UnsignedInt getFrameTime() const;
+	double getFrameTimeMs() const;
 
 private:
 	struct FFmpegStream

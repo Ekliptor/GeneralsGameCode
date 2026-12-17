@@ -743,7 +743,7 @@ void WaterRenderObjClass::ReAcquireResources()
 	if (m_waterTrackSystem)
 		m_waterTrackSystem->ReAcquireResources();
 
-#ifdef _WIN32
+#ifdef RTS_RENDERER_DX8
 	if (W3DShaderManager::getChipset() >= DC_GENERIC_PIXEL_SHADER_1_1)
 	{
 		static const DWORD riverWaterShader[] =

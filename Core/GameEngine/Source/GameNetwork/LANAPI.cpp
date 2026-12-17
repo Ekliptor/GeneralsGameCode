@@ -252,11 +252,169 @@ void LANAPI::reset()
 
 }
 
+static void copyWideToWireU16(uint16_t* dst, const WideChar* src, size_t count)
+{
+	for (size_t i = 0; i < count; ++i)
+		dst[i] = static_cast<uint16_t>(src[i]);
+	if (count > 0)
+		dst[count - 1] = 0;
+}
+
+static void copyWireU16ToWide(WideChar* dst, const uint16_t* src, size_t count)
+{
+	for (size_t i = 0; i < count; ++i)
+		dst[i] = static_cast<WideChar>(src[i]);
+	if (count > 0)
+		dst[count - 1] = 0;
+}
+
+void encodeLANMessageToWire(const LANMessage& src, LANMessageWire& dst)
+{
+	std::memset(&dst, 0, sizeof(dst));
+	dst.messageType = static_cast<int32_t>(src.messageType);
+	copyWideToWireU16(dst.name, src.name, ARRAY_SIZE(dst.name));
+	std::memcpy(dst.userName, src.userName, sizeof(dst.userName));
+	std::memcpy(dst.hostName, src.hostName, sizeof(dst.hostName));
+
+	switch (src.messageType)
+	{
+	case LANMessage::MSG_GAME_START_TIMER:
+		dst.StartTimer.seconds = static_cast<int32_t>(src.StartTimer.seconds);
+		break;
+	case LANMessage::MSG_REQUEST_GAME_LEAVE:
+		copyWideToWireU16(dst.GameToLeave.gameName, src.GameToLeave.gameName, ARRAY_SIZE(dst.GameToLeave.gameName));
+		break;
+	case LANMessage::MSG_GAME_ANNOUNCE:
+		copyWideToWireU16(dst.GameInfo.gameName, src.GameInfo.gameName, ARRAY_SIZE(dst.GameInfo.gameName));
+		dst.GameInfo.inProgress = src.GameInfo.inProgress ? 1 : 0;
+		std::memcpy(dst.GameInfo.options, src.GameInfo.options, sizeof(dst.GameInfo.options));
+		dst.GameInfo.isDirectConnect = src.GameInfo.isDirectConnect ? 1 : 0;
+		break;
+	case LANMessage::MSG_REQUEST_GAME_INFO:
+		dst.PlayerInfo.ip = src.PlayerInfo.ip;
+		copyWideToWireU16(dst.PlayerInfo.playerName, src.PlayerInfo.playerName, ARRAY_SIZE(dst.PlayerInfo.playerName));
+		break;
+	case LANMessage::MSG_REQUEST_JOIN:
+		dst.GameToJoin.gameIP = src.GameToJoin.gameIP;
+		dst.GameToJoin.exeCRC = src.GameToJoin.exeCRC;
+		dst.GameToJoin.iniCRC = src.GameToJoin.iniCRC;
+		std::memcpy(dst.GameToJoin.serial, src.GameToJoin.serial, sizeof(dst.GameToJoin.serial));
+		break;
+	case LANMessage::MSG_JOIN_ACCEPT:
+		copyWideToWireU16(dst.GameJoined.gameName, src.GameJoined.gameName, ARRAY_SIZE(dst.GameJoined.gameName));
+		dst.GameJoined.gameIP = src.GameJoined.gameIP;
+		dst.GameJoined.playerIP = src.GameJoined.playerIP;
+		dst.GameJoined.slotPosition = static_cast<int32_t>(src.GameJoined.slotPosition);
+		break;
+	case LANMessage::MSG_JOIN_DENY:
+		copyWideToWireU16(dst.GameNotJoined.gameName, src.GameNotJoined.gameName, ARRAY_SIZE(dst.GameNotJoined.gameName));
+		dst.GameNotJoined.gameIP = src.GameNotJoined.gameIP;
+		dst.GameNotJoined.playerIP = src.GameNotJoined.playerIP;
+		dst.GameNotJoined.reason = static_cast<int32_t>(src.GameNotJoined.reason);
+		break;
+	case LANMessage::MSG_SET_ACCEPT:
+		copyWideToWireU16(dst.Accept.gameName, src.Accept.gameName, ARRAY_SIZE(dst.Accept.gameName));
+		dst.Accept.isAccepted = src.Accept.isAccepted ? 1 : 0;
+		break;
+	case LANMessage::MSG_MAP_AVAILABILITY:
+		copyWideToWireU16(dst.MapStatus.gameName, src.MapStatus.gameName, ARRAY_SIZE(dst.MapStatus.gameName));
+		dst.MapStatus.mapCRC = src.MapStatus.mapCRC;
+		dst.MapStatus.hasMap = src.MapStatus.hasMap ? 1 : 0;
+		break;
+	case LANMessage::MSG_CHAT:
+		copyWideToWireU16(dst.Chat.gameName, src.Chat.gameName, ARRAY_SIZE(dst.Chat.gameName));
+		dst.Chat.chatType = static_cast<int32_t>(src.Chat.chatType);
+		copyWideToWireU16(dst.Chat.message, src.Chat.message, ARRAY_SIZE(dst.Chat.message));
+		break;
+	case LANMessage::MSG_GAME_OPTIONS:
+		std::memcpy(dst.GameOptions.options, src.GameOptions.options, sizeof(dst.GameOptions.options));
+		break;
+	default:
+		break;
+	}
+}
+
+void decodeLANMessageFromWire(const LANMessageWire& src, LANMessage& dst)
+{
+	std::memset(&dst, 0, sizeof(dst));
+	dst.messageType = static_cast<LANMessage::Type>(src.messageType);
+	copyWireU16ToWide(dst.name, src.name, ARRAY_SIZE(dst.name));
+	std::memcpy(dst.userName, src.userName, sizeof(dst.userName));
+	dst.userName[ARRAY_SIZE(dst.userName) - 1] = '\0';
+	std::memcpy(dst.hostName, src.hostName, sizeof(dst.hostName));
+	dst.hostName[ARRAY_SIZE(dst.hostName) - 1] = '\0';
+
+	switch (dst.messageType)
+	{
+	case LANMessage::MSG_GAME_START_TIMER:
+		dst.StartTimer.seconds = static_cast<Int>(src.StartTimer.seconds);
+		break;
+	case LANMessage::MSG_REQUEST_GAME_LEAVE:
+		copyWireU16ToWide(dst.GameToLeave.gameName, src.GameToLeave.gameName, ARRAY_SIZE(dst.GameToLeave.gameName));
+		break;
+	case LANMessage::MSG_GAME_ANNOUNCE:
+		copyWireU16ToWide(dst.GameInfo.gameName, src.GameInfo.gameName, ARRAY_SIZE(dst.GameInfo.gameName));
+		dst.GameInfo.inProgress = src.GameInfo.inProgress ? TRUE : FALSE;
+		std::memcpy(dst.GameInfo.options, src.GameInfo.options, sizeof(dst.GameInfo.options));
+		dst.GameInfo.options[ARRAY_SIZE(dst.GameInfo.options) - 1] = '\0';
+		dst.GameInfo.isDirectConnect = src.GameInfo.isDirectConnect ? TRUE : FALSE;
+		break;
+	case LANMessage::MSG_REQUEST_GAME_INFO:
+		dst.PlayerInfo.ip = src.PlayerInfo.ip;
+		copyWireU16ToWide(dst.PlayerInfo.playerName, src.PlayerInfo.playerName, ARRAY_SIZE(dst.PlayerInfo.playerName));
+		break;
+	case LANMessage::MSG_REQUEST_JOIN:
+		dst.GameToJoin.gameIP = src.GameToJoin.gameIP;
+		dst.GameToJoin.exeCRC = src.GameToJoin.exeCRC;
+		dst.GameToJoin.iniCRC = src.GameToJoin.iniCRC;
+		std::memcpy(dst.GameToJoin.serial, src.GameToJoin.serial, sizeof(dst.GameToJoin.serial));
+		dst.GameToJoin.serial[ARRAY_SIZE(dst.GameToJoin.serial) - 1] = '\0';
+		break;
+	case LANMessage::MSG_JOIN_ACCEPT:
+		copyWireU16ToWide(dst.GameJoined.gameName, src.GameJoined.gameName, ARRAY_SIZE(dst.GameJoined.gameName));
+		dst.GameJoined.gameIP = src.GameJoined.gameIP;
+		dst.GameJoined.playerIP = src.GameJoined.playerIP;
+		dst.GameJoined.slotPosition = static_cast<Int>(src.GameJoined.slotPosition);
+		break;
+	case LANMessage::MSG_JOIN_DENY:
+		copyWireU16ToWide(dst.GameNotJoined.gameName, src.GameNotJoined.gameName, ARRAY_SIZE(dst.GameNotJoined.gameName));
+		dst.GameNotJoined.gameIP = src.GameNotJoined.gameIP;
+		dst.GameNotJoined.playerIP = src.GameNotJoined.playerIP;
+		dst.GameNotJoined.reason = static_cast<LANAPIInterface::ReturnType>(src.GameNotJoined.reason);
+		break;
+	case LANMessage::MSG_SET_ACCEPT:
+		copyWireU16ToWide(dst.Accept.gameName, src.Accept.gameName, ARRAY_SIZE(dst.Accept.gameName));
+		dst.Accept.isAccepted = src.Accept.isAccepted ? TRUE : FALSE;
+		break;
+	case LANMessage::MSG_MAP_AVAILABILITY:
+		copyWireU16ToWide(dst.MapStatus.gameName, src.MapStatus.gameName, ARRAY_SIZE(dst.MapStatus.gameName));
+		dst.MapStatus.mapCRC = src.MapStatus.mapCRC;
+		dst.MapStatus.hasMap = src.MapStatus.hasMap ? TRUE : FALSE;
+		break;
+	case LANMessage::MSG_CHAT:
+		copyWireU16ToWide(dst.Chat.gameName, src.Chat.gameName, ARRAY_SIZE(dst.Chat.gameName));
+		dst.Chat.chatType = static_cast<LANAPIInterface::ChatType>(src.Chat.chatType);
+		copyWireU16ToWide(dst.Chat.message, src.Chat.message, ARRAY_SIZE(dst.Chat.message));
+		break;
+	case LANMessage::MSG_GAME_OPTIONS:
+		std::memcpy(dst.GameOptions.options, src.GameOptions.options, sizeof(dst.GameOptions.options));
+		dst.GameOptions.options[ARRAY_SIZE(dst.GameOptions.options) - 1] = '\0';
+		break;
+	default:
+		break;
+	}
+}
+
 void LANAPI::sendMessage(LANMessage *msg, UnsignedInt ip /* = 0 */)
 {
+	LANMessageWire wire;
+	encodeLANMessageToWire(*msg, wire);
+	unsigned char *wireBytes = reinterpret_cast<unsigned char *>(&wire);
+	constexpr Int wireSize = static_cast<Int>(sizeof(LANMessageWire));
+
 	if (ip != 0)
 	{
-		m_transport->queueSend(ip, lobbyPort, (unsigned char *)msg, sizeof(LANMessage) /*, 0, 0 */);
+		m_transport->queueSend(ip, lobbyPort, wireBytes, wireSize /*, 0, 0 */);
 	}
 	else if ((m_currentGame != nullptr) && (m_currentGame->getIsDirectConnect()))
 	{
@@ -266,14 +424,14 @@ void LANAPI::sendMessage(LANMessage *msg, UnsignedInt ip /* = 0 */)
 			if (i != localSlot) {
 				GameSlot *slot = m_currentGame->getSlot(i);
 				if ((slot != nullptr) && (slot->isHuman())) {
-					m_transport->queueSend(slot->getIP(), lobbyPort, (unsigned char *)msg, sizeof(LANMessage) /*, 0, 0 */);
+					m_transport->queueSend(slot->getIP(), lobbyPort, wireBytes, wireSize /*, 0, 0 */);
 				}
 			}
 		}
 	}
 	else
 	{
-		m_transport->queueSend(m_broadcastAddr, lobbyPort, (unsigned char *)msg, sizeof(LANMessage) /*, 0, 0 */);
+		m_transport->queueSend(m_broadcastAddr, lobbyPort, wireBytes, wireSize /*, 0, 0 */);
 	}
 }
 
@@ -426,7 +584,19 @@ void LANAPI::update()
 				continue;
 			}
 
-			LANMessage *msg = (LANMessage *)(m_transport->m_inBuffer[i].data);
+			if (static_cast<size_t>(m_transport->m_inBuffer[i].length) < sizeof(LANMessageWire))
+			{
+				DEBUG_LOG(("LANAPI::update - dropping truncated LAN packet (%d < %zu bytes)",
+					m_transport->m_inBuffer[i].length, sizeof(LANMessageWire)));
+				m_transport->m_inBuffer[i].length = 0;
+				continue;
+			}
+
+			LANMessageWire wireMsg;
+			std::memcpy(&wireMsg, m_transport->m_inBuffer[i].data, sizeof(LANMessageWire));
+			LANMessage decodedMsg;
+			decodeLANMessageFromWire(wireMsg, decodedMsg);
+			LANMessage *msg = &decodedMsg;
 			//DEBUG_LOG(("LAN message type %s from %ls (%s@%s)", GetMessageTypeString(msg->messageType).str(),
 			//	msg->name, msg->userName, msg->hostName));
 			switch (msg->messageType)

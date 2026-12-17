@@ -37,6 +37,10 @@ include(cmake/config-vcpkg.cmake)
 # Top level project, doesn't really affect anything.
 project(genzh LANGUAGES C CXX)
 
+# Backend selection and build options must be parsed before compiler flags and
+# legacy Windows-only SDK fetches so option defaults are visible everywhere.
+include(cmake/config.cmake)
+
 # This file handles extra settings wanted/needed for different compilers.
 include(cmake/compilers.cmake)
 
@@ -49,11 +53,6 @@ include(FetchContent)
 if(MINGW)
     include(cmake/mingw.cmake)
 endif()
-
-# Backend selection (RTS_AUDIO, RTS_VIDEO, RTS_RENDERER) must be parsed before
-# the legacy Windows-only SDK fetches below so each stub can early-return when
-# its backend isn't selected.
-include(cmake/config.cmake)
 
 # Find/Add build dependencies and stubs shared by all projects.
 # Each legacy .cmake file self-gates on the RTS_* backend selectors; the enclosing

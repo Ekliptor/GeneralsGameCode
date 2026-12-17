@@ -3465,7 +3465,7 @@ void W3DVolumetricShadowManager::renderStencilShadows()
 
 void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 {
-#ifndef RTS_RENDERER_DX8
+#if !defined(RTS_RENDERER_DX8) && defined(BGFX_PHASE_DIAGNOSTICS)
 	{
 		static bool s_phaseD13aShadowStencilWarned = false;
 		if (!s_phaseD13aShadowStencilWarned) {

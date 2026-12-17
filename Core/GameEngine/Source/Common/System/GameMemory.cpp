@@ -58,6 +58,11 @@
 #include "Common/PerfTimer.h"
 #ifdef MEMORYPOOL_DEBUG
 #include "GameClient/ClientRandomValue.h"
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#elif defined(__linux__)
+#include <malloc.h>
+#endif
 #endif
 #ifdef MEMORYPOOL_STACKTRACE
 	#include "Common/StackDump.h"
@@ -243,6 +248,25 @@ static Int roundUpMemBound(Int i)
 
 	note: throws ERROR_OUT_OF_MEMORY on failure; never returns null
 */
+#ifdef MEMORYPOOL_DEBUG
+static Int sysAllocatedSize(void* p, Int requestedBytes)
+{
+#ifdef _WIN32
+	(void)requestedBytes;
+	return static_cast<Int>(::GlobalSize(p));
+#elif defined(__APPLE__)
+	(void)requestedBytes;
+	return static_cast<Int>(::malloc_size(p));
+#elif defined(__linux__)
+	(void)requestedBytes;
+	return static_cast<Int>(::malloc_usable_size(p));
+#else
+	(void)p;
+	return requestedBytes;
+#endif
+}
+#endif
+
 static void* sysAllocateDoNotZero(Int numBytes)
 {
 #ifdef _WIN32
@@ -256,13 +280,14 @@ static void* sysAllocateDoNotZero(Int numBytes)
 #ifdef MEMORYPOOL_DEBUG
 	{
 		USE_PERF_TIMER(MemoryPoolDebugging)
+		const Int allocSize = sysAllocatedSize(p, numBytes);
 		#ifdef USE_FILLER_VALUE
 		{
 			USE_PERF_TIMER(MemoryPoolInitFilling)
-			::memset32(p, s_initFillerValue, ::GlobalSize(p));
+			::memset32(p, s_initFillerValue, allocSize);
 		}
 		#endif
-		theTotalSystemAllocationInBytes += ::GlobalSize(p);
+		theTotalSystemAllocationInBytes += allocSize;
 		if (thePeakSystemAllocationInBytes < theTotalSystemAllocationInBytes)
 			thePeakSystemAllocationInBytes = theTotalSystemAllocationInBytes;
 	}
@@ -282,8 +307,12 @@ static void sysFree(void* p)
 #ifdef MEMORYPOOL_DEBUG
 		{
 			USE_PERF_TIMER(MemoryPoolDebugging)
-			::memset32(p, GARBAGE_FILL_VALUE, ::GlobalSize(p));
-			theTotalSystemAllocationInBytes -= ::GlobalSize(p);
+			const Int allocSize = sysAllocatedSize(p, 0);
+			if (allocSize > 0)
+			{
+				::memset32(p, GARBAGE_FILL_VALUE, allocSize);
+				theTotalSystemAllocationInBytes -= allocSize;
+			}
 		}
 #endif
 #ifdef _WIN32
@@ -3313,7 +3342,8 @@ void STLSpecialAlloc::deallocate(void* __p, size_t)
 {
 	LINK_TESTER_INCREMENT();
 	DEBUG_ASSERTCRASH(TheDynamicMemoryAllocator != nullptr, ("must init memory manager before calling global operator new"));
-	TheDynamicMemoryAllocator->freeBytes(__p);
+	if (TheDynamicMemoryAllocator != nullptr)
+		TheDynamicMemoryAllocator->freeBytes(__p);
 }
 
 //-----------------------------------------------------------------------------
@@ -3350,7 +3380,8 @@ void operator delete(void *p)
 	if (p == nullptr)
 		return;
 	DEBUG_ASSERTCRASH(TheDynamicMemoryAllocator != nullptr, ("must init memory manager before calling global operator delete"));
-	TheDynamicMemoryAllocator->freeBytes(p);
+	if (TheDynamicMemoryAllocator != nullptr)
+		TheDynamicMemoryAllocator->freeBytes(p);
 }
 
 void operator delete(void *p, size_t)
@@ -3359,7 +3390,8 @@ void operator delete(void *p, size_t)
 	if (p == nullptr)
 		return;
 	DEBUG_ASSERTCRASH(TheDynamicMemoryAllocator != nullptr, ("must init memory manager before calling global operator delete"));
-	TheDynamicMemoryAllocator->freeBytes(p);
+	if (TheDynamicMemoryAllocator != nullptr)
+		TheDynamicMemoryAllocator->freeBytes(p);
 }
 
 //-----------------------------------------------------------------------------
@@ -3372,7 +3404,8 @@ void operator delete[](void *p)
 	if (p == nullptr)
 		return;
 	DEBUG_ASSERTCRASH(TheDynamicMemoryAllocator != nullptr, ("must init memory manager before calling global operator delete"));
-	TheDynamicMemoryAllocator->freeBytes(p);
+	if (TheDynamicMemoryAllocator != nullptr)
+		TheDynamicMemoryAllocator->freeBytes(p);
 }
 
 void operator delete[](void *p, size_t)
@@ -3381,7 +3414,8 @@ void operator delete[](void *p, size_t)
 	if (p == nullptr)
 		return;
 	DEBUG_ASSERTCRASH(TheDynamicMemoryAllocator != nullptr, ("must init memory manager before calling global operator delete"));
-	TheDynamicMemoryAllocator->freeBytes(p);
+	if (TheDynamicMemoryAllocator != nullptr)
+		TheDynamicMemoryAllocator->freeBytes(p);
 }
 
 //-----------------------------------------------------------------------------
@@ -3410,7 +3444,8 @@ void operator delete(void * p, const char *, int)
 	if (p == nullptr)
 		return;
 	DEBUG_ASSERTCRASH(TheDynamicMemoryAllocator != nullptr, ("must init memory manager before calling global operator delete"));
-	TheDynamicMemoryAllocator->freeBytes(p);
+	if (TheDynamicMemoryAllocator != nullptr)
+		TheDynamicMemoryAllocator->freeBytes(p);
 }
 
 //-----------------------------------------------------------------------------
@@ -3439,7 +3474,8 @@ void operator delete[](void * p, const char *, int)
 	if (p == nullptr)
 		return;
 	DEBUG_ASSERTCRASH(TheDynamicMemoryAllocator != nullptr, ("must init memory manager before calling global operator delete"));
-	TheDynamicMemoryAllocator->freeBytes(p);
+	if (TheDynamicMemoryAllocator != nullptr)
+		TheDynamicMemoryAllocator->freeBytes(p);
 }
 
 //-----------------------------------------------------------------------------

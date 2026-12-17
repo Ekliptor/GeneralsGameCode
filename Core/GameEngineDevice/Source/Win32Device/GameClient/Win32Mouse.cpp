@@ -220,7 +220,7 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 			// translate the screen mouse position to be relative to the application window
 			p.x = (Short)LOWORD( lParam );
 			p.y = (Short)HIWORD( lParam );
-#ifdef _WIN32
+#if defined(_WIN32) && !RTS_PLATFORM_SDL
 			ScreenToClient( ApplicationHWnd, &p );
 #endif
 
@@ -332,28 +332,35 @@ void Win32Mouse::addWin32Event( UINT msg, WPARAM wParam, LPARAM lParam, DWORD ti
 		if( msg == WM_MOUSEMOVE )
 			return;
 
-		// Reuse the oldest in-ring motion slot for this priority event. Place
-		// it in-band rather than at m_nextFreeIndex so we don't leave a hole —
-		// getMouseEvent stops at the first msg==0 slot.
+		// Evict the oldest in-ring motion slot while preserving strict FIFO order
+		// (shifting subsequent events left and writing the new event at the tail)
+		// so a newer BUTTON_UP can never jump ahead of an older BUTTON_DOWN.
+		const UnsignedInt tail = (m_nextFreeIndex + Mouse::NUM_MOUSE_EVENTS - 1) % Mouse::NUM_MOUSE_EVENTS;
 		UnsignedInt scan = m_nextGetIndex;
 		for( UnsignedInt n = 0; n < Mouse::NUM_MOUSE_EVENTS; ++n )
 		{
 			if( m_eventBuffer[ scan ].msg == WM_MOUSEMOVE )
 			{
-				m_eventBuffer[ scan ].msg    = msg;
-				m_eventBuffer[ scan ].wParam = wParam;
-				m_eventBuffer[ scan ].lParam = lParam;
-				m_eventBuffer[ scan ].time   = time;
-				std::fprintf(stderr, "[InputFix] ring full - evicted motion at idx=%u to keep msg=0x%X\n",
-				             scan, msg);
+				UnsignedInt cur = scan;
+				while( cur != tail )
+				{
+					const UnsignedInt next = (cur + 1) % Mouse::NUM_MOUSE_EVENTS;
+					m_eventBuffer[ cur ] = m_eventBuffer[ next ];
+					cur = next;
+				}
+				m_eventBuffer[ tail ].msg    = msg;
+				m_eventBuffer[ tail ].wParam = wParam;
+				m_eventBuffer[ tail ].lParam = lParam;
+				m_eventBuffer[ tail ].time   = time;
+				DEBUG_LOG(("Win32Mouse::addWin32Event: ring full - evicted motion at idx=%u to keep msg=0x%X", scan, msg));
 				return;
 			}
 			scan = (scan + 1) % Mouse::NUM_MOUSE_EVENTS;
 		}
 
 		// Ring is full of non-motion events (extremely rare). Drop the oldest
-		// to keep the new button event.
-		std::fprintf(stderr, "[InputFix] ring full of non-motion - dropping oldest to keep msg=0x%X\n", msg);
+		// to keep the new button event in FIFO order.
+		DEBUG_LOG(("Win32Mouse::addWin32Event: ring full of non-motion - dropping oldest to keep msg=0x%X", msg));
 		m_eventBuffer[ m_nextGetIndex ].msg = 0;
 		m_nextGetIndex = (m_nextGetIndex + 1) % Mouse::NUM_MOUSE_EVENTS;
 		// Fall through.
@@ -403,6 +410,10 @@ void Win32Mouse::regainFocus()
 is created to avoid cursor corruption on buggy ATI Radeon cards. */
 void Win32Mouse::initCursorResources()
 {
+#ifndef _WIN32
+	// Non-Windows uses W3D rendered cursors; Win32 .ANI cursor loading is unsupported.
+	return;
+#else
 	for (Int cursor=FIRST_CURSOR; cursor<NUM_MOUSE_CURSORS; cursor++)
 	{
 		for (Int direction=0; direction<m_cursorInfo[cursor].numDirections; direction++)
@@ -442,6 +453,7 @@ void Win32Mouse::initCursorResources()
 		}
 //		SetCursor(cursorResources[cursor][m_directionFrame]);
 	}
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------

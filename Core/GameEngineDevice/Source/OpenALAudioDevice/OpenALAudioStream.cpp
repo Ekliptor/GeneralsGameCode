@@ -22,6 +22,7 @@
 OpenALAudioStream::OpenALAudioStream()
 	: m_source(0)
 	, m_queuedCount(0)
+	, m_paused(FALSE)
 {
 	(void)alGetError();
 	alGenSources(1, &m_source);
@@ -81,7 +82,7 @@ void OpenALAudioStream::bufferData(const UnsignedByte* data, Int sizeInBytes, AL
 	// buffer while it isn't already playing. No-op if caller explicitly paused.
 	ALint state = 0;
 	alGetSourcei(m_source, AL_SOURCE_STATE, &state);
-	if (state != AL_PLAYING && state != AL_PAUSED) {
+	if (!m_paused && state != AL_PLAYING && state != AL_PAUSED) {
 		alSourcePlay(m_source);
 	}
 }
@@ -96,14 +97,37 @@ void OpenALAudioStream::setVolume(Real volume)
 
 void OpenALAudioStream::play()
 {
-	if (m_source == 0) return;
+	if (m_source == 0 || m_paused) return;
 	if (isPlaying()) return;
 	if (m_queuedCount == 0) return;
 	alSourcePlay(m_source);
 }
 
+void OpenALAudioStream::pause()
+{
+	m_paused = TRUE;
+	if (m_source == 0) return;
+	ALint state = 0;
+	alGetSourcei(m_source, AL_SOURCE_STATE, &state);
+	if (state == AL_PLAYING) {
+		alSourcePause(m_source);
+	}
+}
+
+void OpenALAudioStream::resume()
+{
+	m_paused = FALSE;
+	if (m_source == 0 || m_queuedCount == 0) return;
+	ALint state = 0;
+	alGetSourcei(m_source, AL_SOURCE_STATE, &state);
+	if (state == AL_PAUSED || state == AL_INITIAL || state == AL_STOPPED) {
+		alSourcePlay(m_source);
+	}
+}
+
 void OpenALAudioStream::reset()
 {
+	m_paused = FALSE;
 	if (m_source == 0) return;
 
 	alSourceStop(m_source);

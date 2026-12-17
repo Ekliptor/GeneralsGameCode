@@ -87,10 +87,6 @@ TextureFilterClass::TextureFilterClass(MipCountType mip_level_count)
 #ifdef RTS_RENDERER_DX8
 #include "dx8wrapper.h"
 
-unsigned _MinTextureFilters[MAX_TEXTURE_STAGES][TextureFilterClass::FILTER_TYPE_COUNT];
-unsigned _MagTextureFilters[MAX_TEXTURE_STAGES][TextureFilterClass::FILTER_TYPE_COUNT];
-unsigned _MipMapFilters[MAX_TEXTURE_STAGES][TextureFilterClass::FILTER_TYPE_COUNT];
-
 //**********************************************************************************************
 //! Apply filters (legacy)
 /*!
@@ -381,8 +377,10 @@ SamplerStateDesc::Filter TranslateFilter(TextureFilterClass::FilterType t)
 	{
 	case TextureFilterClass::FILTER_TYPE_NONE:     return SamplerStateDesc::FILTER_POINT;
 	case TextureFilterClass::FILTER_TYPE_FAST:     return SamplerStateDesc::FILTER_LINEAR;
-	case TextureFilterClass::FILTER_TYPE_BEST:
-	case TextureFilterClass::FILTER_TYPE_DEFAULT:  return SamplerStateDesc::FILTER_LINEAR;
+	case TextureFilterClass::FILTER_TYPE_BEST:     return SamplerStateDesc::FILTER_ANISOTROPIC;
+	case TextureFilterClass::FILTER_TYPE_DEFAULT:  return (g_defaultMaxAnisotropy > 1)
+	                                                    ? SamplerStateDesc::FILTER_ANISOTROPIC
+	                                                    : SamplerStateDesc::FILTER_LINEAR;
 	default:                                       return SamplerStateDesc::FILTER_LINEAR;
 	}
 }

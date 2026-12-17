@@ -77,6 +77,13 @@ void BgfxScreenshotCallback::cacheWrite(uint64_t /*id*/, const void* /*data*/, u
 
 // --- screenshot ---------------------------------------------------------
 
+void BgfxScreenshotCallback::setJpegQuality(int quality)
+{
+	if (quality < 1) quality = 1;
+	if (quality > 100) quality = 100;
+	m_jpegQuality = quality;
+}
+
 void BgfxScreenshotCallback::screenShot(const char* filePath,
                                         uint32_t width,
                                         uint32_t height,
@@ -156,7 +163,7 @@ void BgfxScreenshotCallback::screenShot(const char* filePath,
 	if (writeJpg)
 	{
 		if (!stbi_write_jpg(filePath, static_cast<int>(width), static_cast<int>(height),
-		                    3, rgb, 90))
+		                    3, rgb, m_jpegQuality))
 		{
 			std::fprintf(stderr, "[bgfx:screenShot] stbi_write_jpg(%s) failed\n", filePath);
 		}

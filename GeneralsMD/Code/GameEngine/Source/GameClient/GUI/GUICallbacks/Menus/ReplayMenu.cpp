@@ -30,6 +30,11 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#ifndef _WIN32
+#include <cstdlib>
+#include <filesystem>
+#endif
+
 
 #include "Common/FileSystem.h"
 #include "Common/GameEngine.h"
@@ -848,16 +853,11 @@ void copyReplay()
 	translate.translate(GetReplayFilenameFromListbox(listboxReplayFiles, selected));
 	filename.concat(translate);
 
-	char path[1024];
 #ifdef _WIN32
+	char path[1024];
 	LPITEMIDLIST pidl;
 	SHGetSpecialFolderLocation(nullptr, CSIDL_DESKTOPDIRECTORY, &pidl);
 	SHGetPathFromIDList(pidl,path);
-#else
-	// On macOS/Linux, the Desktop is $HOME/Desktop.
-	const char* home = std::getenv("HOME");
-	std::snprintf(path, sizeof(path), "%s/Desktop", home ? home : ".");
-#endif
 	AsciiString newFilename;
 	newFilename.set(path);
 	newFilename.concat("\\");
@@ -871,5 +871,23 @@ void copyReplay()
 		errorStr.trim();
 		MessageBoxOk(TheGameText->fetch("GUI:Error"),errorStr, nullptr);
 	}
+#else
+	const char* home = std::getenv("HOME");
+	if (!home || !*home) home = ".";
+	std::filesystem::path destDir = std::filesystem::path(home) / "Desktop";
+	std::error_code dirEc;
+	if (!std::filesystem::is_directory(destDir, dirEc) || dirEc)
+		destDir = std::filesystem::path(home);
+	std::filesystem::path destPath = destDir / translate.str();
+	std::error_code ec;
+	std::filesystem::copy_file(filename.str(), destPath,
+		std::filesystem::copy_options::overwrite_existing, ec);
+	if (ec)
+	{
+		UnicodeString errorStr;
+		errorStr.translate(ec.message().c_str());
+		MessageBoxOk(TheGameText->fetch("GUI:Error"),errorStr, nullptr);
+	}
+#endif
 
 }

@@ -26,7 +26,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
-NAS_BASE="/Users/.../Games/Command and Conquer Generals/Game"
+NAS_BASE="${NAS_BASE:-${HOME}/Games/Command and Conquer Generals/Game}"
 
 TARGET="both"
 BOTTLE="CnCGenerals"

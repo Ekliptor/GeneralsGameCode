@@ -419,6 +419,9 @@ void GameEngine::init()
 		ini.loadFileDirectory( "Data\\INI\\GameDataDebug", INI_LOAD_OVERWRITE, nullptr );
 	#endif
 
+		// Apply `-scale N` before parseCommandLineForEngineInit() so explicit `-xres`/`-yres` override it.
+		CommandLine::applyWindowScaleToResolution();
+
 		// special-case: parse command-line parameters after loading global data
 		CommandLine::parseCommandLineForEngineInit();
 

@@ -83,8 +83,13 @@ fi
 
 if (( RECONFIGURE )) || [[ ! -f "${BUILD_DIR}/CMakeCache.txt" ]]; then
     echo "[configure] ${BUILD_DIR} (${CONFIG})"
+    DEBUG_OPT="OFF"
+    if [[ "${CONFIG}" == "Debug" ]]; then
+        DEBUG_OPT="ON"
+    fi
     cmake -S . -B "${BUILD_DIR}" \
         -DCMAKE_BUILD_TYPE="${CONFIG}" \
+        -DRTS_BUILD_OPTION_DEBUG="${DEBUG_OPT}" \
         -DRTS_PLATFORM=sdl \
         -DRTS_RENDERER=bgfx \
         -DRTS_VIDEO=ffmpeg \

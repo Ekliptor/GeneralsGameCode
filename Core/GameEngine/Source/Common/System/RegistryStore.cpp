@@ -22,6 +22,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -44,19 +45,6 @@ namespace
 	// CommandLine parsing before TheGlobalData is constructed.
 	AsciiString resolveConfigDir(Bool useGeneralsRoot)
 	{
-#if RTS_PLATFORM_SDL
-#if RTS_GENERALS
-		(void)useGeneralsRoot;
-		if (char *p = SDL_GetPrefPath("EA", "Generals"))
-#else
-		if (char *p = SDL_GetPrefPath("EA", useGeneralsRoot ? "Generals" : "GeneralsZeroHour"))
-#endif
-		{
-			AsciiString out(p);
-			SDL_free(p);
-			return out;
-		}
-#endif
 #ifdef _WIN32
 		PWSTR wpath = nullptr;
 		if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &wpath)))
@@ -76,10 +64,33 @@ namespace
 			CreateDirectoryA(out.str(), nullptr);
 			return out;
 		}
+#elif RTS_PLATFORM_SDL
+#if RTS_GENERALS
+		(void)useGeneralsRoot;
+		if (char *p = SDL_GetPrefPath("EA", "Generals"))
+#else
+		if (char *p = SDL_GetPrefPath("EA", useGeneralsRoot ? "Generals" : "GeneralsZeroHour"))
+#endif
+		{
+			AsciiString out(p);
+			SDL_free(p);
+			return out;
+		}
 #else
 		(void)useGeneralsRoot;
 #endif
 		return AsciiString("");
+	}
+
+	AsciiString sanitizeIniValue(const AsciiString &in)
+	{
+		std::string s(in.str());
+		for (char &ch : s)
+		{
+			if (ch == '\r' || ch == '\n')
+				ch = ' ';
+		}
+		return AsciiString(s.c_str());
 	}
 }
 
@@ -104,20 +115,22 @@ static Bool readLegacyRegistryString(Bool useGeneralsRoot, AsciiString path, Asc
 	if (!path.isEmpty())
 		fullPath.concat(path);
 
-	const HKEY roots[2] = { HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER };
+	// Per-user HKCU takes precedence over machine-wide HKLM, matching upstream registry.cpp.
+	const HKEY roots[2] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
 	for (HKEY root : roots)
 	{
 		HKEY handle = nullptr;
-		if (RegOpenKeyEx(root, fullPath.str(), 0, KEY_READ, &handle) != ERROR_SUCCESS)
+		if (RegOpenKeyExA(root, fullPath.str(), 0, KEY_READ, &handle) != ERROR_SUCCESS)
 			continue;
-		unsigned char buffer[256] = {0};
-		unsigned long size = sizeof(buffer);
-		unsigned long type = 0;
-		LONG rc = RegQueryValueEx(handle, name.str(), nullptr, &type, buffer, &size);
+		char buffer[256] = {0};
+		DWORD size = sizeof(buffer) - 1;
+		DWORD type = 0;
+		LONG rc = RegQueryValueExA(handle, name.str(), nullptr, &type, reinterpret_cast<LPBYTE>(buffer), &size);
 		RegCloseKey(handle);
-		if (rc == ERROR_SUCCESS)
+		if (rc == ERROR_SUCCESS && (type == REG_SZ || type == REG_EXPAND_SZ))
 		{
-			val = reinterpret_cast<const char *>(buffer);
+			buffer[sizeof(buffer) - 1] = '\0';
+			val = buffer;
 			return TRUE;
 		}
 	}
@@ -140,20 +153,20 @@ static Bool readLegacyRegistryUInt(Bool useGeneralsRoot, AsciiString path, Ascii
 	if (!path.isEmpty())
 		fullPath.concat(path);
 
-	const HKEY roots[2] = { HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER };
+	const HKEY roots[2] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
 	for (HKEY root : roots)
 	{
 		HKEY handle = nullptr;
-		if (RegOpenKeyEx(root, fullPath.str(), 0, KEY_READ, &handle) != ERROR_SUCCESS)
+		if (RegOpenKeyExA(root, fullPath.str(), 0, KEY_READ, &handle) != ERROR_SUCCESS)
 			continue;
-		unsigned char buffer[4] = {0};
-		unsigned long size = sizeof(buffer);
-		unsigned long type = 0;
-		LONG rc = RegQueryValueEx(handle, name.str(), nullptr, &type, buffer, &size);
+		DWORD value = 0;
+		DWORD size = sizeof(value);
+		DWORD type = 0;
+		LONG rc = RegQueryValueExA(handle, name.str(), nullptr, &type, reinterpret_cast<LPBYTE>(&value), &size);
 		RegCloseKey(handle);
-		if (rc == ERROR_SUCCESS)
+		if (rc == ERROR_SUCCESS && type == REG_DWORD && size == sizeof(value))
 		{
-			val = *reinterpret_cast<UnsignedInt *>(buffer);
+			val = static_cast<UnsignedInt>(value);
 			return TRUE;
 		}
 	}
@@ -200,8 +213,15 @@ Bool RegistryStore::load(AsciiString fname)
 	return TRUE;
 }
 
+static std::mutex &registryInitMutex()
+{
+	static std::mutex m;
+	return m;
+}
+
 RegistryStore *RegistryStore::get()
 {
+	std::lock_guard<std::mutex> lock(registryInitMutex());
 	if (!TheRegistryStore)
 		TheRegistryStore = NEW RegistryStore(FALSE);
 	return TheRegistryStore;
@@ -212,6 +232,7 @@ RegistryStore *RegistryStore::getGenerals()
 #if RTS_GENERALS
 	return get();
 #else
+	std::lock_guard<std::mutex> lock(registryInitMutex());
 	if (!TheGeneralsRegistryStore)
 		TheGeneralsRegistryStore = NEW RegistryStore(TRUE);
 	return TheGeneralsRegistryStore;
@@ -229,6 +250,7 @@ AsciiString RegistryStore::makeKey(AsciiString path, AsciiString name) const
 
 Bool RegistryStore::getString(AsciiString path, AsciiString name, AsciiString &val)
 {
+	std::lock_guard<std::mutex> lock(m_mutex);
 	const AsciiString key = makeKey(path, name);
 	iterator it = find(key);
 	if (it == end())
@@ -250,7 +272,7 @@ Bool RegistryStore::getString(AsciiString path, AsciiString name, AsciiString &v
 #ifdef _WIN32
 	if (readLegacyRegistryString(m_useGeneralsRoot, path, name, val))
 	{
-		(*this)[key] = val;
+		(*this)[key] = sanitizeIniValue(val);
 		write();
 		return TRUE;
 	}
@@ -260,6 +282,7 @@ Bool RegistryStore::getString(AsciiString path, AsciiString name, AsciiString &v
 
 Bool RegistryStore::getUnsignedInt(AsciiString path, AsciiString name, UnsignedInt &val)
 {
+	std::lock_guard<std::mutex> lock(m_mutex);
 	const AsciiString key = makeKey(path, name);
 	iterator it = find(key);
 	if (it == end())
@@ -293,21 +316,24 @@ Bool RegistryStore::getUnsignedInt(AsciiString path, AsciiString name, UnsignedI
 
 Bool RegistryStore::setString(AsciiString path, AsciiString name, AsciiString val)
 {
+	std::lock_guard<std::mutex> lock(m_mutex);
+	const AsciiString cleanVal = sanitizeIniValue(val);
 	const AsciiString key = makeKey(path, name);
 	for (iterator scan = begin(); scan != end(); ++scan)
 	{
 		if (scan->first.compareNoCase(key) == 0)
 		{
-			scan->second = val;
+			scan->second = cleanVal;
 			return write();
 		}
 	}
-	(*this)[key] = val;
+	(*this)[key] = cleanVal;
 	return write();
 }
 
 Bool RegistryStore::setUnsignedInt(AsciiString path, AsciiString name, UnsignedInt val)
 {
+	std::lock_guard<std::mutex> lock(m_mutex);
 	AsciiString asText;
 	asText.format("%u", val);
 	const AsciiString key = makeKey(path, name);

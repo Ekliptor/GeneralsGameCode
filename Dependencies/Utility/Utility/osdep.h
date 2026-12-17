@@ -478,7 +478,13 @@ inline short GetKeyState(int /*vkey*/) { return 0; }
 
 // Win32 string function aliases.
 #define lstrcpy  strcpy
-#define lstrcpyn strncpy
+inline char* lstrcpyn(char* dst, const char* src, int maxChars) {
+    if (dst && maxChars > 0) {
+        std::strncpy(dst, src ? src : "", static_cast<size_t>(maxChars - 1));
+        dst[maxChars - 1] = '\0';
+    }
+    return dst;
+}
 #define lstrcmpi strcasecmp
 #define lstrlen  strlen
 #define ZeroMemory(p,n) memset((p),0,(n))
@@ -490,10 +496,11 @@ typedef void* HKEY;
 typedef void* HCURSOR;
 
 // POINT — Win32 point struct (used by cursor APIs).
-// Guard matches Core/Libraries/.../compat/d3d8.h so only one definition wins.
+// Guard matches Core/Libraries/.../compat/d3d8.h so only one definition wins
+// and both use 32-bit int32_t fields (matching Win32 LONG ABI on LP64).
 #ifndef _POINT_DEFINED_
 #define _POINT_DEFINED_
-struct POINT { long x, y; };
+struct POINT { int32_t x, y; };
 #endif
 typedef POINT* LPPOINT;
 
@@ -503,11 +510,11 @@ inline int GetCursorPos(LPPOINT pt) { if (pt) { pt->x = 0; pt->y = 0; } return 1
 inline int ScreenToClient(void* /*hwnd*/, LPPOINT /*pt*/) { return 1; }
 inline int ClientToScreen(void* /*hwnd*/, LPPOINT /*pt*/) { return 1; }
 
-// RECT — matches Win32 layout. Compat/d3d8.h also defines this when included;
-// both definitions are identical so only the first one seen wins via the guard.
+// RECT — matches Win32 layout (32-bit LONG fields on LP64). Compat/d3d8.h also
+// defines this with identical int32_t layout when included.
 #ifndef _RECT_DEFINED_
 #define _RECT_DEFINED_
-struct RECT { long left, top, right, bottom; };
+struct RECT { int32_t left, top, right, bottom; };
 #endif
 
 // GetClientRect / ClipCursor / LoadCursorFromFile — no-ops on POSIX. SDL owns

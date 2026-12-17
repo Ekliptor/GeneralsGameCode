@@ -44,7 +44,11 @@ Bool GetLocalChatConnectionAddress(AsciiString serverName,
 	// UDP connect() does not send any packets but causes the kernel to pick
 	// a source address based on its routing table. getsockname() then reports
 	// the address that would be used on an outgoing send.
+#ifdef _WIN32
+	SOCKET fd = socket(AF_INET, SOCK_DGRAM, 0);
+#else
 	int fd = socket(AF_INET, SOCK_DGRAM, 0);
+#endif
 	if (fd == INVALID_SOCKET)
 	{
 		DEBUG_LOG(("GetLocalChatConnectionAddress: socket() failed"));

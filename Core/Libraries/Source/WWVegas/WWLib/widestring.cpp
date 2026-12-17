@@ -252,9 +252,19 @@ static void Translate_Win32_Wide_Format(const WCHAR *in, WCHAR *out, size_t outC
 		} else if (spec == L'h' && (*p == L's' || *p == L'S')) {
 			out[o++] = L's';
 			++p;
+		} else if (spec == L'h' && (*p == L'c' || *p == L'C')) {
+			out[o++] = L'c';
+			++p;
+		} else if (spec == L'S') {
+			out[o++] = L's';
 		} else if (spec == L's') {
 			out[o++] = L'l';
 			out[o++] = L's';
+		} else if (spec == L'C') {
+			out[o++] = L'c';
+		} else if (spec == L'c') {
+			out[o++] = L'l';
+			out[o++] = L'c';
 		} else {
 			out[o++] = spec;
 		}

@@ -92,17 +92,34 @@ uintptr_t Get_Or_Load_File(const char* path)
 		return 0;
 	}
 
-	// 2026-04-24 Vanilla Generals authored
-	// many 32-bit TGAs with `imageDescriptor.alphaBits = 0` even though all
-	// four channels carry data. bimg honors the descriptor literally —
-	// alphaBits=0 makes the alpha channel decode to zero, which then alpha-
-	// blends to fully transparent. ZH's TGAs use alphaBits=8 and decode
-	// correctly. Patch the descriptor on load so vanilla UI textures render.
-	// Affects TGA truecolor (image type 2, uncompressed) + RLE truecolor (10).
-	if (bytes.size() >= 18 && (bytes[2] == 2 || bytes[2] == 10) && bytes[16] == 32
-	    && (bytes[17] & 0x0f) == 0)
+	// 2026-04-24 Vanilla Generals authored many 32-bit TGAs with
+	// `imageDescriptor.alphaBits = 0` even though all four channels carry data.
+	// bimg honors the descriptor literally — alphaBits=0 makes the alpha channel
+	// decode to zero, which then alpha-blends to fully transparent. Guard with
+	// non-DDS/PNG/KTX magic checks + header validation (readViaFS may return a
+	// .dds payload for a .tga request) before patching alphaBits=0 → 8.
+	if (bytes.size() >= 18)
 	{
-		bytes[17] = static_cast<uint8_t>((bytes[17] & 0xf0) | 0x08);
+		const bool isKnownNonTga =
+		    (bytes[0] == 'D' && bytes[1] == 'D' && bytes[2] == 'S' && bytes[3] == ' ') ||
+		    (bytes[0] == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') ||
+		    (bytes[0] == 0xAB && bytes[1] == 'K' && bytes[2] == 'T' && bytes[3] == 'X');
+		const uint16_t tgaW = static_cast<uint16_t>(bytes[12] | (bytes[13] << 8));
+		const uint16_t tgaH = static_cast<uint16_t>(bytes[14] | (bytes[15] << 8));
+		if (!isKnownNonTga && bytes[1] <= 1 && (bytes[2] == 2 || bytes[2] == 10)
+		    && bytes[16] == 32 && (bytes[17] & 0x0f) == 0 && tgaW > 0 && tgaH > 0)
+		{
+			bool shouldPatch = true;
+			if (bytes[2] == 2)
+			{
+				const std::size_t pixelOffset = 18u + bytes[0];
+				const std::size_t expectedBytes = static_cast<std::size_t>(tgaW) * static_cast<std::size_t>(tgaH) * 4u;
+				if (pixelOffset + expectedBytes > bytes.size())
+					shouldPatch = false;
+			}
+			if (shouldPatch)
+				bytes[17] = static_cast<uint8_t>((bytes[17] & 0xf0) | 0x08);
+		}
 	}
 
 	const uintptr_t handle = backend->Create_Texture_From_Memory(

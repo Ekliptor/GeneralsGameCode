@@ -1,5 +1,5 @@
 $input  a_position, a_normal, a_color0, a_texcoord0
-$output v_color0, v_texcoord0, v_fog, v_specular
+$output v_color0, v_texcoord0, v_fog, v_specular, v_shroudUV
 
 #include <bgfx_shader.sh>
 
@@ -20,6 +20,11 @@ $output v_color0, v_texcoord0, v_fog, v_specular
 //   u_lightSpecArr[i].rgb  = per-light specular color; zero disables specular.
 //   u_materialSpec.rgb     = material specular reflectance; zero disables.
 //   u_materialSpec.w       = Blinn-Phong shininess exponent (power).
+//   u_matAmbient.rgb       = material ambient; .w = 1 when RGB scene ambient active.
+//   u_matEmissive.rgb      = material emissive.
+//   u_sceneAmbient.rgb     = RGB scene ambient (D3DRS_AMBIENT / LightEnvironment).
+//   u_colorFlags           = .x = 1 if no vertex color, .y = 1 if BGRA (D3DCOLOR).
+//   u_shroudParams         = .xy = (offsetX, offsetY), .zw = (invW, invH).
 //
 // Camera position is read from bgfx's built-in `u_invView[3].xyz` (column
 // 3 of the inverse view matrix is the view's world-space origin).
@@ -29,12 +34,15 @@ uniform vec4 u_lightPosArr[4];
 uniform vec4 u_lightSpotArr[4];
 uniform vec4 u_lightSpecArr[4];
 uniform vec4 u_materialSpec;
+uniform vec4 u_matAmbient;
+uniform vec4 u_matEmissive;
+uniform vec4 u_sceneAmbient;
 uniform vec4 u_fogRange;
+uniform vec4 u_colorFlags;
+uniform vec4 u_shroudParams;
 // material.diffuse.rgb + material.opacity (already uploaded by BgfxBackend
-// for every program; only fs_solid read it before). Folding it into v_color0
-// here lets HOUSECOLOR meshes inherit the team-color tint that
-// W3DAssetManager::Recolor_Vertex_Material writes into the vmat. Default
-// vmat diffuse is (1,1,1), so non-recolored meshes are bit-for-bit unchanged.
+// for every program). Folding it into v_color0 lets HOUSECOLOR meshes inherit
+// the team-color tint that W3DAssetManager::Recolor_Vertex_Material writes.
 uniform vec4 u_solidColor;
 
 void main()
@@ -47,8 +55,8 @@ void main()
 	vec3 rawView     = u_invView[3].xyz - worldPos;
 	vec3 viewDir     = rawView / max(length(rawView), 0.0001);
 
-	vec3 lighting = vec3_splat(u_lightDirArr[0].w);
-	vec3 specular = vec3_splat(0.0);
+	vec3 diffuseSum = vec3_splat(0.0);
+	vec3 specular   = vec3_splat(0.0);
 	for (int i = 0; i < 4; ++i)
 	{
 		vec3 rawDirLight = u_lightDirArr[i].xyz;
@@ -74,7 +82,7 @@ void main()
 
 		float ndotl = max(dot(worldNormal, L), 0.0);
 		float common = atten * coneMask;
-		lighting += u_lightColorArr[i].rgb * ndotl * common;
+		diffuseSum += u_lightColorArr[i].rgb * ndotl * common;
 
 		// Phase 5h.11 — Blinn-Phong. Only compute when the slot contributes
 		// any specular + diffuse (ndotl > 0 avoids the GPU doing pow() for
@@ -86,9 +94,22 @@ void main()
 		specular    += u_lightSpecArr[i].rgb * specF * common;
 	}
 
-	v_color0    = vec4(a_color0.rgb * lighting * u_solidColor.rgb, a_color0.a * u_solidColor.a);
-	v_specular  = u_materialSpec.rgb * specular;
+	vec4 vcRaw = mix(a_color0, vec4(1.0, 1.0, 1.0, 1.0), u_colorFlags.x);
+	vec4 vc    = mix(vcRaw, vcRaw.bgra, u_colorFlags.y);
+
+	// When RGB scene ambient is provided (WW3D2 path), match D3D8 fixed-function:
+	//   emissive + matAmbient * sceneAmbient + matDiffuse * diffuseSum, clamped to [0, 1].
+	// When unset (standalone tests), fall back to scalar slot-0 ambient * matDiffuse.
+	vec3 ambTerm = mix(
+		vec3_splat(u_lightDirArr[0].w) * u_solidColor.rgb,
+		u_matAmbient.rgb * u_sceneAmbient.rgb,
+		u_matAmbient.w);
+	vec3 litRgb = clamp(u_matEmissive.rgb + ambTerm + diffuseSum * u_solidColor.rgb, 0.0, 1.0);
+
+	v_color0    = vec4(vc.rgb * litRgb, vc.a * u_solidColor.a);
+	v_specular  = clamp(u_materialSpec.rgb * specular, 0.0, 1.0);
 	v_texcoord0 = a_texcoord0;
+	v_shroudUV  = (worldPos.xy + u_shroudParams.xy) * u_shroudParams.zw;
 
 	vec4  vp    = mul(u_modelView, vec4(a_position, 1.0));
 	float d     = abs(vp.z);

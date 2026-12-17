@@ -1636,7 +1636,9 @@ void CommandLine::parseCommandLineForEngineInit()
 
 void CommandLine::applyWindowScaleToResolution()
 {
-	const Int s = TheGlobalData ? TheGlobalData->m_windowScale : 1;
+	if (!TheGlobalData || !TheGlobalData->m_windowed)
+		return;
+	const Int s = TheGlobalData->m_windowScale;
 	if (s > 1)
 	{
 		TheWritableGlobalData->m_xResolution = DEFAULT_DISPLAY_WIDTH * s;

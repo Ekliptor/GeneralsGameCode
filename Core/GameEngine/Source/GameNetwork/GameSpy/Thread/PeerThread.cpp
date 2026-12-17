@@ -1136,26 +1136,34 @@ static SerialAuthResult doCDKeyAuthentication( PEER peer )
 #define INBUF_LEN 256
 void checkQR2Queries( PEER peer, SOCKET sock )
 {
+	if (sock == INVALID_SOCKET)
+		return;
+#ifndef _WIN32
+	if (sock < 0 || sock >= FD_SETSIZE)
+		return;
+#endif
 	static char indata[INBUF_LEN];
 	struct sockaddr_in saddr;
-#ifdef _WIN32
-	int saddrlen = sizeof(struct sockaddr_in);
-#else
-	socklen_t saddrlen = sizeof(struct sockaddr_in);
-#endif
-	fd_set set;
-	struct timeval timeout = {0,0};
 	int error;
-
-	FD_ZERO ( &set );
-	FD_SET ( sock, &set );
 
 	while (1)
 	{
-		error = select(FD_SETSIZE, &set, nullptr, nullptr, &timeout);
+		fd_set set;
+		struct timeval timeout = {0,0};
+		FD_ZERO ( &set );
+		FD_SET ( sock, &set );
+#ifdef _WIN32
+		const int nfds = 0;
+		int saddrlen = sizeof(struct sockaddr_in);
+#else
+		const int nfds = sock + 1;
+		socklen_t saddrlen = sizeof(struct sockaddr_in);
+#endif
+		error = select(nfds, &set, nullptr, nullptr, &timeout);
 		if (SOCKET_ERROR == error || 0 == error)
 			return;
 		//else we have data
+		std::memset(&saddr, 0, sizeof(saddr));
 		error = recvfrom(sock, indata, INBUF_LEN - 1, 0, (struct sockaddr *)&saddr, &saddrlen);
 		if (error != SOCKET_ERROR)
 		{
@@ -1629,15 +1637,23 @@ void PeerThreadClass::Thread_Function()
 						qr2Sock = INVALID_SOCKET;
 					}
 					qr2Sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-					struct sockaddr_in saddr;
-					saddr.sin_port=htons(preferredQRPort);
-					saddr.sin_addr.s_addr=localIP;
-					saddr.sin_family=AF_INET;
-					if (bind(qr2Sock, (sockaddr *)&saddr, sizeof(saddr)) != 0)
+					if (qr2Sock != INVALID_SOCKET)
 					{
-						DEBUG_LOG(("Could not bind to %d!  Falling back to GameSpy's default port", preferredQRPort));
-						closesocket(qr2Sock);
-						qr2Sock = INVALID_SOCKET;
+						struct sockaddr_in saddr;
+						std::memset(&saddr, 0, sizeof(saddr));
+						saddr.sin_port=htons(preferredQRPort);
+						saddr.sin_addr.s_addr=localIP;
+						saddr.sin_family=AF_INET;
+						if (bind(qr2Sock, (sockaddr *)&saddr, sizeof(saddr)) != 0)
+						{
+							DEBUG_LOG(("Could not bind to %d!  Falling back to GameSpy's default port", preferredQRPort));
+							closesocket(qr2Sock);
+							qr2Sock = INVALID_SOCKET;
+							preferredQRPort = 0;
+						}
+					}
+					else
+					{
 						preferredQRPort = 0;
 					}
 					std::string compositeGame = m_loginName;

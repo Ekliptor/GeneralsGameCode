@@ -403,11 +403,10 @@ DX8IndexBufferClass::DX8IndexBufferClass(unsigned short index_count_,UsageType u
 	// WriteLockClass' `if (indices == nullptr) indices = dxIB->Get_Cpu_Shadow()`
 	// branch at dx8indexbuffer.cpp:190 is the bgfx entry point.
 	index_buffer = nullptr;
-#endif
-
 	// Phase 5h.18 — CPU shadow for bgfx-mode Lock fallback / Draw_Triangles
-	// extraction. Dead memory in DX8 mode.
+	// extraction. Only allocated on non-DX8 builds so DX8 pays zero extra RAM.
 	m_cpuShadow = new unsigned short[index_count];
+#endif
 }
 
 // ----------------------------------------------------------------------------

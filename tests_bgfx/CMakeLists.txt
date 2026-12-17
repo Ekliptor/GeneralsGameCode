@@ -1,4 +1,7 @@
-# Standalone test harnesses (not part of game builds).
+# Standalone BGFX + SDL3 test harnesses (not part of game builds).
+if(NOT RTS_RENDERER_LOWER STREQUAL "bgfx" OR NOT RTS_PLATFORM_LOWER STREQUAL "sdl")
+    return()
+endif()
 add_subdirectory(tst_bgfx_clear)
 add_subdirectory(tst_bgfx_triangle)
 add_subdirectory(tst_bgfx_uber)

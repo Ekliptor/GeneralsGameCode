@@ -113,7 +113,7 @@ public:
 	KeyState getModifierFlags() { return m_modifiers; }
 
 	// access methods for key data
-	void resetKeys();												///< reset the state of the keys
+	virtual void resetKeys();								///< reset the state of the keys
 	KeyboardIO *getFirstKey();							///< get first key ready for processing
 	KeyboardIO *findKey( KeyDefType key, KeyboardIO::StatusType status ); ///< get key ready for processing, can return nullptr
 	void setKeyStatusData( KeyDefType key,

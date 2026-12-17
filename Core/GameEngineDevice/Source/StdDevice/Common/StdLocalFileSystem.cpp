@@ -39,6 +39,7 @@
 #include <filesystem>
 #ifndef _WIN32
 #include <strings.h>
+#include <sys/stat.h>
 #endif
 
 StdLocalFileSystem::StdLocalFileSystem() : LocalFileSystem()
@@ -51,6 +52,8 @@ StdLocalFileSystem::~StdLocalFileSystem() {
 //DECLARE_PERF_TIMER(StdLocalFileSystem_openFile)
 static std::filesystem::path fixFilenameFromWindowsPath(const Char *filename, Int access)
 {
+	if (filename == nullptr || *filename == '\0')
+		return std::filesystem::path();
 	std::string fixedFilename(filename);
 
 #ifndef _WIN32
@@ -84,10 +87,6 @@ static std::filesystem::path fixFilenameFromWindowsPath(const Char *filename, In
 
 			std::filesystem::path pathFixedPart;
 			if (std::filesystem::exists(pathFixed / p, ec) && !ec)
-			{
-				pathFixedPart = p;
-			}
-			else if (std::filesystem::exists(pathCurrent / p, ec) && !ec)
 			{
 				pathFixedPart = p;
 			}
@@ -354,12 +353,39 @@ void StdLocalFileSystem::getFileListInDirectory(const AsciiString& currentDirect
 
 Bool StdLocalFileSystem::getFileInfo(const AsciiString& filename, FileInfo *fileInfo) const
 {
+	if (fileInfo == nullptr)
+		return FALSE;
+
 	std::filesystem::path path = fixFilenameFromWindowsPath(filename.str(), 0);
 
 	if (path.empty()) {
 		return FALSE;
 	}
 
+	constexpr int64_t kWin32EpochOffset100ns = 11644473600LL * 10000000LL;
+	uint64_t fileSize = 0;
+	uint64_t win32Time = 0;
+
+#ifndef _WIN32
+	// Use ::stat() directly on POSIX so timestamps are deterministic across calls
+	// with zero clock-sampling jitter between system_clock and file_time_type::clock.
+	struct stat st;
+	if (::stat(path.c_str(), &st) != 0)
+	{
+		return FALSE;
+	}
+	fileSize = static_cast<uint64_t>(st.st_size);
+#if defined(__APPLE__)
+	const int64_t unixTicks100ns = static_cast<int64_t>(st.st_mtimespec.tv_sec) * 10000000LL
+		+ static_cast<int64_t>(st.st_mtimespec.tv_nsec) / 100LL;
+#else
+	const int64_t unixTicks100ns = static_cast<int64_t>(st.st_mtim.tv_sec) * 10000000LL
+		+ static_cast<int64_t>(st.st_mtim.tv_nsec) / 100LL;
+#endif
+	win32Time = (unixTicks100ns + kWin32EpochOffset100ns > 0)
+		? static_cast<uint64_t>(unixTicks100ns + kWin32EpochOffset100ns)
+		: 0ULL;
+#else
 	std::error_code ec;
 	auto file_size = std::filesystem::file_size(path, ec);
 	if (ec)
@@ -373,20 +399,20 @@ Bool StdLocalFileSystem::getFileInfo(const AsciiString& filename, FileInfo *file
 		return FALSE;
 	}
 
-	// Convert filesystem timestamp to Win32 FILETIME (100ns ticks since 1601-01-01 UTC).
+	fileSize = static_cast<uint64_t>(file_size);
 	const auto sysNow = std::chrono::system_clock::now();
 	const auto fileNow = std::filesystem::file_time_type::clock::now();
 	const auto sysTime = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
 		write_time - fileNow + sysNow);
 	const int64_t unixTicks100ns = std::chrono::duration_cast<
 		std::chrono::duration<int64_t, std::ratio<1, 10000000>>>(sysTime.time_since_epoch()).count();
-	constexpr int64_t kWin32EpochOffset100ns = 11644473600LL * 10000000LL;
-	const uint64_t win32Time = (unixTicks100ns + kWin32EpochOffset100ns > 0)
+	win32Time = (unixTicks100ns + kWin32EpochOffset100ns > 0)
 		? static_cast<uint64_t>(unixTicks100ns + kWin32EpochOffset100ns)
 		: 0ULL;
+#endif
 
-	fileInfo->sizeHigh = static_cast<UnsignedInt>(file_size >> 32);
-	fileInfo->sizeLow = static_cast<UnsignedInt>(file_size & UINT32_MAX);
+	fileInfo->sizeHigh = static_cast<UnsignedInt>(fileSize >> 32);
+	fileInfo->sizeLow = static_cast<UnsignedInt>(fileSize & UINT32_MAX);
 	fileInfo->timestampHigh = static_cast<UnsignedInt>(win32Time >> 32);
 	fileInfo->timestampLow = static_cast<UnsignedInt>(win32Time & UINT32_MAX);
 
@@ -397,22 +423,25 @@ Bool StdLocalFileSystem::createDirectory(AsciiString directory)
 {
 	Bool result = FALSE;
 
-	std::string fixedDirectory(directory.str());
+	if (directory.isEmpty())
+		return FALSE;
 
-#ifndef _WIN32
-	// Replace backslashes with forward slashes on unix
-	std::replace(fixedDirectory.begin(), fixedDirectory.end(), '\\', '/');
+#ifdef _WIN32
+	if (directory.getLength() >= _MAX_DIR)
+		return FALSE;
+	std::filesystem::path path(directory.str());
+#else
+	// Resolve any existing differently-cased ancestor directories so we do not
+	// create duplicate trees (e.g. "data/maps" alongside "Data/Maps") on Linux.
+	std::filesystem::path path = fixFilenameFromWindowsPath(directory.str(), File::WRITE);
+	if (path.empty())
+		return FALSE;
 #endif
 
-	if ((!fixedDirectory.empty()) && (fixedDirectory.length() < _MAX_DIR)) {
-		// Convert to host path
-		std::filesystem::path path(std::move(fixedDirectory));
-
-		std::error_code ec;
-		const bool created = std::filesystem::create_directories(path, ec);
-		if (!ec && (created || std::filesystem::is_directory(path, ec))) {
-			result = TRUE;
-		}
+	std::error_code ec;
+	const bool created = std::filesystem::create_directories(path, ec);
+	if (!ec && (created || std::filesystem::is_directory(path, ec))) {
+		result = TRUE;
 	}
 	return result;
 }

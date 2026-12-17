@@ -516,10 +516,7 @@ void WW3DAssetManager::Free_All_FontChars_Glyph_Caches() {}
 // emitters never loaded.
 // ============================================================================
 
-// AggregateLoader still stubbed — it composes multiple render objects
-// per .w3d (used for landmark / multi-mesh assets); not on the menu path.
-AggregateLoaderClass _AggregateLoader;
-PrototypeClass * AggregateLoaderClass::Load_W3D(ChunkLoadClass & /*chunk_load*/) { return nullptr; }
+// AggregateLoaderClass lives in Core/Libraries/Source/WWVegas/WW3D2/agg_def.cpp.
 
 // FontCharsClass + Render2DSentenceClass implementations live in
 // render2dsentence_bgfx.cpp (stb_truetype glyph rasterizer + atlas).
@@ -530,19 +527,26 @@ PrototypeClass * AggregateLoaderClass::Load_W3D(ChunkLoadClass & /*chunk_load*/)
 
 SurfaceClass * TextureClass::Get_Surface_Level(unsigned int /*level*/) const
 {
-    // Allocate a CPU-backed SurfaceClass sized to match the texture and bind
-    // it to the bgfx handle so Unlock uploads the written pixels back. The
-    // caller owns a ref and releases when done; the surface's CPU buffer is
-    // destroyed with it.
+    // Reuse a persistent CPU backing SurfaceClass per texture so repeated
+    // partial updates (W3DRadar terrain+shroud+units, W3DShroud border+cells)
+    // preserve previously written pixels instead of resetting to black.
     // ToDo: honor `level` for mip levels > 0 (bgfx currently generates mips
     // internally). Startup-path callers only ask for level 0.
-    const unsigned w = static_cast<unsigned>(Get_Width()  > 0 ? Get_Width()  : 1);
-    const unsigned h = static_cast<unsigned>(Get_Height() > 0 ? Get_Height() : 1);
-    const WW3DFormat fmt = TextureFormat != WW3D_FORMAT_UNKNOWN
-                             ? TextureFormat
-                             : WW3D_FORMAT_A8R8G8B8;
-    SurfaceClass * surface = NEW_REF(SurfaceClass, (w, h, fmt));
+    SurfaceClass * surface = Peek_Bgfx_Backing_Surface();
+    if (surface == nullptr)
+    {
+        const unsigned w = static_cast<unsigned>(Get_Width()  > 0 ? Get_Width()  : 1);
+        const unsigned h = static_cast<unsigned>(Get_Height() > 0 ? Get_Height() : 1);
+        const WW3DFormat fmt = TextureFormat != WW3D_FORMAT_UNKNOWN
+                                 ? TextureFormat
+                                 : WW3D_FORMAT_A8R8G8B8;
+        surface = NEW_REF(SurfaceClass, (w, h, fmt));
+        surface->Set_Associated_Texture(Peek_Bgfx_Handle());
+        Set_Bgfx_Backing_Surface(surface);
+        return surface; // caller owns creation ref; texture owns Add_Ref from setter
+    }
     surface->Set_Associated_Texture(Peek_Bgfx_Handle());
+    surface->Add_Ref();
     return surface;
 }
 void TextureClass::Get_Level_Description(SurfaceClass::SurfaceDescription & desc, unsigned int /*level*/)
@@ -634,7 +638,7 @@ TextureClass * Load_Texture(ChunkLoadClass & cload)
     return newtex;
 }
 
-void Convert_Pixel(unsigned char * /*pixel*/, const SurfaceClass::SurfaceDescription & /*sd*/, const Vector3 & /*rgb*/) {}
+// Convert_Pixel now lives in Core/Libraries/Source/WWVegas/WW3D2/surfaceclass.cpp.
 
 // ============================================================================
 // DX8Wrapper::Set_World_Identity / Set_View_Identity
@@ -661,6 +665,7 @@ void DX8MeshRendererClass::Register_Mesh_Type(MeshModelClass * /*mmc*/) {}
 void DX8MeshRendererClass::Unregister_Mesh_Type(MeshModelClass * /*mmc*/) {}
 void DX8MeshRendererClass::Add_To_Render_List(DecalMeshClass * decalmesh)
 {
+#ifdef BGFX_PHASE_DIAGNOSTICS
 	if (decalmesh == nullptr) return;
 	static const DecalMeshClass* seen[64] = {};
 	static int seenCount = 0;
@@ -674,17 +679,24 @@ void DX8MeshRendererClass::Add_To_Render_List(DecalMeshClass * decalmesh)
 	std::fprintf(stderr,
 		"[PhaseD13a:stub-decal] unique=%d ptr=%p parent=%s\n",
 		seenCount, (void*)decalmesh, parentName);
+#else
+	(void)decalmesh;
+#endif
 }
 
 DX8MeshRendererClass TheDX8MeshRenderer;
 
 void DX8FVFCategoryContainer::Add_Visible_Material_Pass(MaterialPassClass * /*pass*/, MeshClass * mesh)
 {
+#ifdef BGFX_PHASE_DIAGNOSTICS
 	static bool s_warned = false;
 	if (s_warned) return;
 	s_warned = true;
 	const char* name = (mesh && mesh->Peek_Model()) ? mesh->Peek_Model()->Get_Name() : "<unknown>";
 	std::fprintf(stderr, "[PhaseD13a:stub-matpass] firstFire mesh=%s\n", name);
+#else
+	(void)mesh;
+#endif
 }
 void DX8FVFCategoryContainer::Change_Polygon_Renderer_Texture(
     MultiListClass<DX8PolygonRendererClass> & /*list*/,
@@ -697,20 +709,28 @@ void DX8FVFCategoryContainer::Change_Polygon_Renderer_Material(
 
 void DX8SkinFVFCategoryContainer::Add_Visible_Skin(MeshClass * mesh)
 {
+#ifdef BGFX_PHASE_DIAGNOSTICS
 	static bool s_warned = false;
 	if (s_warned) return;
 	s_warned = true;
 	const char* name = (mesh && mesh->Peek_Model()) ? mesh->Peek_Model()->Get_Name() : "<unknown>";
 	std::fprintf(stderr, "[PhaseD13a:stub-skin] firstFire mesh=%s\n", name);
+#else
+	(void)mesh;
+#endif
 }
 
 void DX8TextureCategoryClass::Add_Render_Task(DX8PolygonRendererClass * /*p_renderer*/, MeshClass * p_mesh)
 {
+#ifdef BGFX_PHASE_DIAGNOSTICS
 	static bool s_warned = false;
 	if (s_warned) return;
 	s_warned = true;
 	const char* name = (p_mesh && p_mesh->Peek_Model()) ? p_mesh->Peek_Model()->Get_Name() : "<unknown>";
 	std::fprintf(stderr, "[PhaseD13a:stub-rendertask] firstFire mesh=%s\n", name);
+#else
+	(void)p_mesh;
+#endif
 }
 void DX8TextureCategoryClass::Remove_Polygon_Renderer(DX8PolygonRendererClass * /*p_renderer*/) {}
 

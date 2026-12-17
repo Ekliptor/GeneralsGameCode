@@ -312,7 +312,8 @@ void BinkVideoPlayer::notifyVideoPlayerOfNewProvider( Bool nowHasValid )
 void BinkVideoPlayer::primeVideoAudio()
 {
 	Int retVal = 0;
-	void *driver = TheAudio->getVideoAudioStreamHandle();
+#if RTS_AUDIO_MILES
+	void *driver = TheAudio ? TheAudio->getVideoAudioStreamHandle() : nullptr;
 
 	if ( driver )
 	{
@@ -322,6 +323,10 @@ void BinkVideoPlayer::primeVideoAudio()
 	{
 		BinkSetSoundTrack ( 0,nullptr );
 	}
+#else
+	(void)retVal;
+	BinkSetSoundTrack ( 0,nullptr );
+#endif
 }
 
 //============================================================================

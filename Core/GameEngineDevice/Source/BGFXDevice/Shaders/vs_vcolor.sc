@@ -3,12 +3,14 @@ $output v_color0, v_fog
 
 #include <bgfx_shader.sh>
 
-uniform vec4 u_fogRange;  // Phase 5o
+uniform vec4 u_fogRange;    // Phase 5o
+uniform vec4 u_colorFlags;  // .x = 1 if no vertex color, .y = 1 if BGRA (D3DCOLOR)
 
 void main()
 {
 	gl_Position = mul(u_modelViewProj, vec4(a_position, 1.0));
-	v_color0    = a_color0;
+	vec4 vcRaw  = mix(a_color0, vec4(1.0, 1.0, 1.0, 1.0), u_colorFlags.x);
+	v_color0    = mix(vcRaw, vcRaw.bgra, u_colorFlags.y);
 
 	vec4  vp    = mul(u_modelView, vec4(a_position, 1.0));
 	float d     = abs(vp.z);

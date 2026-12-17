@@ -54,4 +54,9 @@ public:
 	                  bgfx::TextureFormat::Enum format, bool yflip) override;
 	void captureEnd() override;
 	void captureFrame(const void* data, uint32_t size) override;
+
+	void setJpegQuality(int quality);
+
+private:
+	int m_jpegQuality = 90;
 };

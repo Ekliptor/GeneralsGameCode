@@ -65,6 +65,10 @@
 
 ///////////////////////////////////////////////////////////////////////////////////////
 
+#include <filesystem>
+#include <memory>
+#include <string>
+
 static Bool checkingForPatchBeforeGameSpy = FALSE;
 static Int checksLeftBeforeOnline = 0;
 static Int timeThroughOnline = 0; // used to avoid having old callbacks cause problems
@@ -76,10 +80,33 @@ static char *MOTDBuffer = nullptr;
 static char *configBuffer = nullptr;
 GameWindow *onlineCancelWindow = nullptr;
 
-static std::atomic<Bool> s_asyncDNSThreadDone = TRUE;
-static std::atomic<Bool> s_asyncDNSThreadSucceeded = FALSE;
-static std::atomic<Bool> s_asyncDNSThreadRunning = FALSE;
+struct AsyncDNSState
+{
+	std::atomic<Bool> done{FALSE};
+	std::atomic<Bool> succeeded{FALSE};
+};
+static std::shared_ptr<AsyncDNSState> s_asyncDNSState;
 static Bool s_asyncDNSLookupInProgress = FALSE;
+
+static AsciiString getGeneralsOnlineConfigPath(Bool ensureDir)
+{
+	AsciiString dir;
+	dir.format("%sGeneralsOnline", TheGlobalData->getPath_UserData().str());
+	std::string dirStr(dir.str());
+	for (char& ch : dirStr)
+	{
+		if (ch == '\\')
+			ch = '/';
+	}
+	if (ensureDir)
+	{
+		std::error_code ec;
+		std::filesystem::create_directories(dirStr, ec);
+	}
+	AsciiString path;
+	path.format("%s/Config.txt", dirStr.c_str());
+	return path;
+}
 enum {
 	LOOKUP_INPROGRESS,
 	LOOKUP_FAILED,
@@ -392,8 +419,7 @@ static GHTTPBool configCallback( GHTTPRequest request, GHTTPResult result,
 	memcpy(configBuffer, buffer, bufferLen);
 	configBuffer[bufferLen-1] = 0;
 
-	AsciiString fname;
-	fname.format("%sGeneralsOnline\\Config.txt", TheGlobalData->getPath_UserData().str());
+	AsciiString fname = getGeneralsOnlineConfigPath(TRUE);
 	FILE *fp = fopen(fname.str(), "wb");
 	if (fp)
 	{
@@ -447,8 +473,7 @@ static GHTTPBool configHeadCallback( GHTTPRequest request, GHTTPResult result,
 			{
 				Int serverLen = atoi(val.str());
 				Int fileLen = 0;
-				AsciiString fname;
-				fname.format("%sGeneralsOnline\\Config.txt", TheGlobalData->getPath_UserData().str());
+				AsciiString fname = getGeneralsOnlineConfigPath(FALSE);
 				FILE *fp = fopen(fname.str(), "rb");
 				if (fp)
 				{
@@ -471,8 +496,7 @@ static GHTTPBool configHeadCallback( GHTTPRequest request, GHTTPResult result,
 					delete[] configBuffer;
 					configBuffer = nullptr;
 
-					AsciiString fname;
-					fname.format("%sGeneralsOnline\\Config.txt", TheGlobalData->getPath_UserData().str());
+					AsciiString fname = getGeneralsOnlineConfigPath(FALSE);
 					FILE *fp = fopen(fname.str(), "rb");
 					if (fp)
 					{
@@ -727,54 +751,47 @@ void CheckNumPlayersOnline()
 
 ///////////////////////////////////////////////////////////////////////////////////////
 
-static void asyncGethostbynameThreadFunc( const char *szName )
+static void asyncGethostbynameThreadFunc( std::string hostName, std::shared_ptr<AsyncDNSState> state )
 {
 	UnsignedInt ip = 0;
-	if (resolveHostIPv4(szName, ip))
+	if (resolveHostIPv4(hostName.c_str(), ip))
 	{
-		s_asyncDNSThreadSucceeded = TRUE;
+		state->succeeded.store(TRUE, std::memory_order_relaxed);
 	}
 	else
 	{
-		s_asyncDNSThreadSucceeded = FALSE;
+		state->succeeded.store(FALSE, std::memory_order_relaxed);
 	}
 
-	s_asyncDNSThreadDone = TRUE;
-	s_asyncDNSThreadRunning = FALSE;
+	state->done.store(TRUE, std::memory_order_release);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////
 
 int asyncGethostbyname(char * szName)
 {
-	static int stat = 0;
-
-	if( stat == 0 )
+	if (!s_asyncDNSState)
 	{
 		NetworkInit::ensureStarted();
-		s_asyncDNSThreadDone = FALSE;
-		s_asyncDNSThreadRunning = TRUE;
+		auto state = std::make_shared<AsyncDNSState>();
+		std::string hostCopy(szName ? szName : "");
 
 		try
 		{
-			std::thread(asyncGethostbynameThreadFunc, szName).detach();
+			std::thread(asyncGethostbynameThreadFunc, std::move(hostCopy), state).detach();
 		}
 		catch (...)
 		{
-			s_asyncDNSThreadRunning = FALSE;
 			return( LOOKUP_FAILED );
 		}
-		stat = 1;
+		s_asyncDNSState = std::move(state);
 	}
-	if( stat == 1 )
+	if (s_asyncDNSState && s_asyncDNSState->done.load(std::memory_order_acquire))
 	{
-		if( s_asyncDNSThreadDone )
-		{
-			/* Thread finished */
-			stat = 0;
-			s_asyncDNSLookupInProgress = FALSE;
-			return( (s_asyncDNSThreadSucceeded)?LOOKUP_SUCCEEDED:LOOKUP_FAILED );
-		}
+		const Bool ok = s_asyncDNSState->succeeded.load(std::memory_order_relaxed);
+		s_asyncDNSState.reset();
+		s_asyncDNSLookupInProgress = FALSE;
+		return ok ? LOOKUP_SUCCEEDED : LOOKUP_FAILED;
 	}
 
 	return( LOOKUP_INPROGRESS );
@@ -824,11 +841,9 @@ void HTTPThinkWrapper()
 
 void StopAsyncDNSCheck()
 {
-	// Phase 4: the std::thread is detached and self-terminates when
-	// asyncGethostbynameThreadFunc returns. We can't forcibly kill a detached
-	// std::thread, so we just drop the "in progress" flag; the worker will
-	// finish shortly and its result is ignored since s_asyncDNSLookupInProgress
-	// is false.
+	// Drop our reference to any in-flight lookup state so a late-finishing
+	// detached thread cannot race with a subsequent lookup.
+	s_asyncDNSState.reset();
 	s_asyncDNSLookupInProgress = FALSE;
 }
 

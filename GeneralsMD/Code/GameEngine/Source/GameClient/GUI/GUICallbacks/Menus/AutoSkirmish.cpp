@@ -79,14 +79,25 @@ Bool TryAutoSkirmishLaunch(const AsciiString& explicitMap)
 	TheSkirmishGameInfo->setStartingCash(prefs.getStartingCash());
 
 	AsciiString mapName = explicitMap.isEmpty() ? prefs.getPreferredMap() : explicitMap;
-	if (mapName.isEmpty())
+	const MapMetaData *md = mapName.isEmpty() ? nullptr : TheMapCache->findMap(mapName);
+	if (md == nullptr && !mapName.isEmpty())
 	{
-		// Fallback: pick the first multiplayer map in the cache.
+		AsciiString lowerMap = mapName;
+		lowerMap.toLower();
+		auto it = TheMapCache->find(lowerMap);
+		if (it != TheMapCache->end())
+			md = &it->second;
+	}
+	if (md == nullptr && explicitMap.isEmpty())
+	{
+		// Fallback when preferred map is unset or stale (e.g. migrated Windows path):
+		// pick the first multiplayer map in the cache.
 		for (auto& kv : *TheMapCache)
 		{
 			if (kv.second.m_isMultiplayer)
 			{
 				mapName = kv.second.m_fileName;
+				md = &kv.second;
 				break;
 			}
 		}
@@ -95,16 +106,6 @@ Bool TryAutoSkirmishLaunch(const AsciiString& explicitMap)
 		return FALSE;   // no skirmish maps cached yet — try again next frame.
 
 	TheSkirmishGameInfo->setMap(mapName);
-
-	const MapMetaData *md = TheMapCache->findMap(mapName);
-	if (md == nullptr)
-	{
-		AsciiString lowerMap = mapName;
-		lowerMap.toLower();
-		auto it = TheMapCache->find(lowerMap);
-		if (it != TheMapCache->end())
-			md = &it->second;
-	}
 	if (md != nullptr)
 	{
 		TheSkirmishGameInfo->setMapCRC(md->m_CRC);
@@ -122,10 +123,10 @@ Bool TryAutoSkirmishLaunch(const AsciiString& explicitMap)
 	InitRandom(TheSkirmishGameInfo->getSeed());
 
 	GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_NEW_GAME);
-	msg->appendIntegerArgument(GAME_SKIRMISH);
+	msg->appendIntegerArgument((md != nullptr && !md->m_isMultiplayer) ? GAME_SINGLE_PLAYER : GAME_SKIRMISH);
 	msg->appendIntegerArgument(DIFFICULTY_NORMAL);
 	msg->appendIntegerArgument(0);
-	msg->appendIntegerArgument(30);   // FPS limit
+	msg->appendIntegerArgument(TheGlobalData->m_framesPerSecondLimit > 0 ? TheGlobalData->m_framesPerSecondLimit : 30);
 
 	return TRUE;
 }

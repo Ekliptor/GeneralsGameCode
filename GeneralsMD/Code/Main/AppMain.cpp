@@ -53,6 +53,9 @@
 #include "Common/StackDump.h"
 #include "Common/version.h"
 #include "GameClient/ClientInstance.h"
+#if defined(_WIN32) && defined(RTS_ENABLE_CRASHDUMP)
+#include "MiniDumper/MiniDumper.h"
+#endif
 
 #include "SDLDevice/Common/SDLGameEngine.h"
 #include "SDLDevice/Common/SDLGlobals.h"
@@ -80,7 +83,18 @@ namespace
 	enum { APP_MAIN_DEFAULT_WIDTH = 800, APP_MAIN_DEFAULT_HEIGHT = 600 };
 	bool s_appActive = true;
 
-	CriticalSection critSec1, critSec2, critSec3, critSec4;
+#if defined(_WIN32) && defined(RTS_ENABLE_CRASHDUMP)
+	LONG WINAPI SdlUnhandledExceptionFilter(struct _EXCEPTION_POINTERS* e_info)
+	{
+		if (TheMiniDumper && TheMiniDumper->IsInitialized())
+		{
+			TheMiniDumper->TriggerMiniDumpForException(e_info, DumpType_Minimal);
+			TheMiniDumper->TriggerMiniDumpForException(e_info, DumpType_Full);
+		}
+		MiniDumper::shutdownMiniDumper();
+		return EXCEPTION_EXECUTE_HANDLER;
+	}
+#endif
 }
 
 GameEngine *CreateGameEngine()
@@ -95,14 +109,24 @@ extern Int GameMain();
 int main(int argc, char *argv[])
 {
 	int exitcode = 1;
+	// Keep critical sections on main()'s stack rather than in file-scope static
+	// storage: on normal/early return they are detached and destroyed before
+	// __cxa_finalize_ranges, and on direct exit() (e.g. CommandLine -jobs) they
+	// remain valid instead of being destroyed ahead of dylib static destructors
+	// (such as libopenal's static std::ofstream calling global operator delete).
 	struct CriticalSectionGuard
 	{
+		CriticalSection asciiString;
+		CriticalSection unicodeString;
+		CriticalSection dma;
+		CriticalSection memoryPool;
+
 		CriticalSectionGuard()
 		{
-			TheAsciiStringCriticalSection = &critSec1;
-			TheUnicodeStringCriticalSection = &critSec2;
-			TheDmaCriticalSection = &critSec3;
-			TheMemoryPoolCriticalSection = &critSec4;
+			TheAsciiStringCriticalSection = &asciiString;
+			TheUnicodeStringCriticalSection = &unicodeString;
+			TheDmaCriticalSection = &dma;
+			TheMemoryPoolCriticalSection = &memoryPool;
 		}
 		~CriticalSectionGuard()
 		{
@@ -115,6 +139,9 @@ int main(int argc, char *argv[])
 
 	try
 	{
+#if defined(_WIN32) && defined(RTS_ENABLE_CRASHDUMP)
+		SetUnhandledExceptionFilter(SdlUnhandledExceptionFilter);
+#endif
 		initMemoryManager();
 
 #if defined(RTS_DEBUG) && defined(_MSC_VER)
@@ -125,6 +152,9 @@ int main(int argc, char *argv[])
 #endif
 
 		CommandLine::parseCommandLineForStartup();
+#if defined(_WIN32) && defined(RTS_ENABLE_CRASHDUMP)
+		MiniDumper::initMiniDumper(TheGlobalData->getPath_UserData().str(), 'Z');
+#endif
 
 		const Uint32 sdlInitFlags = TheGlobalData->m_headless
 			? SDL_INIT_EVENTS
@@ -230,6 +260,9 @@ int main(int argc, char *argv[])
 		}
 		SDL_Quit();
 
+#if defined(_WIN32) && defined(RTS_ENABLE_CRASHDUMP)
+		MiniDumper::shutdownMiniDumper();
+#endif
 		shutdownMemoryManager();
 	}
 	catch (...)

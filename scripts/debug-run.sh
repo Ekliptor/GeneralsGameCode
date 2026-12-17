@@ -45,8 +45,8 @@ while (($#)); do
 done
 
 case "${TARGET}" in
-    zh|ZH|zerohour)    APP_REL="${BUILD_DIR}/GeneralsMD/generalszh.app"; APP_BIN="generalszh" ;;
-    generals|vanilla)  APP_REL="${BUILD_DIR}/Generals/generalsv.app";    APP_BIN="generalsv"  ;;
+    zh|ZH|zerohour)    APP_REL="${BUILD_DIR}/GeneralsMD/generalszh.app"; APP_BIN="generalszh"; CMAKE_TARGET="z_generals" ;;
+    generals|vanilla)  APP_REL="${BUILD_DIR}/Generals/generalsv.app";    APP_BIN="generalsv";  CMAKE_TARGET="g_generals" ;;
     *) echo "Error: --target must be 'zh' or 'generals' (got '${TARGET}')." >&2; exit 2 ;;
 esac
 
@@ -54,7 +54,7 @@ APP_PATH="${REPO_ROOT}/${APP_REL}"
 EXEC="${APP_PATH}/Contents/MacOS/${APP_BIN}"
 if [[ ! -x "${EXEC}" ]]; then
     echo "Error: executable missing or not runnable: ${EXEC}" >&2
-    echo "Build it first, e.g.:  cmake --build ${BUILD_DIR} --target ${APP_BIN}" >&2
+    echo "Build it first, e.g.:  cmake --build ${BUILD_DIR} --target ${CMAKE_TARGET}" >&2
     exit 1
 fi
 
@@ -72,7 +72,7 @@ if (( BATCH )); then
     exec lldb \
         -o "settings set auto-confirm true" \
         -o "settings set target.process.stop-on-exec false" \
-        -o "process launch --" \
+        -o "process launch" \
         -k "thread backtrace all" \
         -k "quit" \
         -- "${EXEC}" "${GAME_ARGS[@]}"
@@ -82,6 +82,6 @@ else
     # (useful when the game hangs); 'bt all' then 'c' or 'q'.
     exec lldb \
         -o "settings set auto-confirm true" \
-        -o "process launch --" \
+        -o "process launch" \
         -- "${EXEC}" "${GAME_ARGS[@]}"
 fi

@@ -41,7 +41,7 @@ class CriticalSection
 
 	public:
 		CriticalSection() = default;
-		virtual ~CriticalSection() = default;
+		virtual ~CriticalSection();
 
 	public:	// Use these when entering/exiting a critical section.
 		void enter() { m_mutex.lock(); }

@@ -86,4 +86,13 @@ namespace SDLDevice
 		h = ph;
 		return true;
 	}
+
+	void setWindowResolution(int w, int h, bool windowed)
+	{
+		if (!TheSDLWindow)
+			return;
+		SDL_SetWindowFullscreen(TheSDLWindow, !windowed);
+		if (windowed && w > 0 && h > 0)
+			SDL_SetWindowSize(TheSDLWindow, w, h);
+	}
 }

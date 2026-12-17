@@ -343,8 +343,8 @@ void XferDeepCRC::xferUnicodeString( UnicodeString *unicodeStringData )
 	}
 
 	// save length of string to follow
-	Byte len = unicodeStringData->getLength();
-	xferByte( &len );
+	UnsignedByte len = unicodeStringData->getLength();
+	xferUnsignedByte( &len );
 
 	// save string data
 	if( len > 0 )
@@ -354,7 +354,7 @@ void XferDeepCRC::xferUnicodeString( UnicodeString *unicodeStringData )
 #else
 		uint16_t diskBuf[ 256 ];
 		const WideChar *src = unicodeStringData->str();
-		for ( Int i = 0; i < len; ++i )
+		for ( UnsignedInt i = 0; i < len; ++i )
 			diskBuf[ i ] = static_cast<uint16_t>( src[ i ] );
 		xferUser( diskBuf, sizeof( uint16_t ) * len );
 #endif

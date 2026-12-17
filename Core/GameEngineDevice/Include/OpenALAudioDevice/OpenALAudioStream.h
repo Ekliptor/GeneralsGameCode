@@ -57,6 +57,10 @@ public:
 	// Start the source if it has queued data and is not already playing.
 	void play();
 
+	// Pause/resume playback (e.g. on focus loss/regain).
+	void pause();
+	void resume();
+
 	// Stop playback, drop all queued buffers. Safe to call repeatedly.
 	void reset();
 
@@ -79,4 +83,5 @@ private:
 	ALuint m_source;
 	std::deque<ALuint> m_freeBuffers;
 	Int m_queuedCount;
+	Bool m_paused;
 };

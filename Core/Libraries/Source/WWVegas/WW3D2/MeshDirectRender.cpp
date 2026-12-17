@@ -52,20 +52,38 @@ struct DirectVert
 	float    pos[3];
 	float    norm[3];
 	uint32_t diffuse;
-	float    uv[2];
+	float    uv0[2];
+	float    uv1[2];
 };
-static_assert(sizeof(DirectVert) == 36, "DirectVert layout drift");
+static_assert(sizeof(DirectVert) == 44, "DirectVert layout drift");
 
-VertexLayoutDesc BuildLayout()
+VertexLayoutDesc BuildLayout(bool includeUV1)
 {
 	VertexLayoutDesc d;
 	d.stride    = sizeof(DirectVert);
-	d.attrCount = 4;
-	d.attrs[0]  = { VertexAttributeDesc::SEM_POSITION,  VertexAttributeDesc::TYPE_FLOAT32,          3, 0,  0 };
-	d.attrs[1]  = { VertexAttributeDesc::SEM_NORMAL,    VertexAttributeDesc::TYPE_FLOAT32,          3, 0, 12 };
-	d.attrs[2]  = { VertexAttributeDesc::SEM_COLOR0,    VertexAttributeDesc::TYPE_UINT8_NORMALIZED, 4, 0, 24 };
-	d.attrs[3]  = { VertexAttributeDesc::SEM_TEXCOORD0, VertexAttributeDesc::TYPE_FLOAT32,          2, 0, 28 };
+	d.attrCount = includeUV1 ? 5 : 4;
+	d.attrs[0]  = { VertexAttributeDesc::SEM_POSITION,  VertexAttributeDesc::TYPE_FLOAT32,               3, 0,  0 };
+	d.attrs[1]  = { VertexAttributeDesc::SEM_NORMAL,    VertexAttributeDesc::TYPE_FLOAT32,               3, 0, 12 };
+	d.attrs[2]  = { VertexAttributeDesc::SEM_COLOR0,    VertexAttributeDesc::TYPE_UINT8_BGRA_NORMALIZED, 4, 0, 24 };
+	d.attrs[3]  = { VertexAttributeDesc::SEM_TEXCOORD0, VertexAttributeDesc::TYPE_FLOAT32,               2, 0, 28 };
+	if (includeUV1)
+		d.attrs[4] = { VertexAttributeDesc::SEM_TEXCOORD1, VertexAttributeDesc::TYPE_FLOAT32,            2, 0, 36 };
 	return d;
+}
+
+uint32_t ScaleColorAlpha(uint32_t bgra, float scale)
+{
+	const float a = static_cast<float>((bgra >> 24) & 0xFFu) * scale;
+	const uint32_t ai = static_cast<uint32_t>(std::clamp(a + 0.5f, 0.0f, 255.0f));
+	return (bgra & 0x00FFFFFFu) | (ai << 24);
+}
+
+uint32_t ScaleColorRGB(uint32_t bgra, float scale)
+{
+	const uint32_t r = static_cast<uint32_t>(std::clamp(static_cast<float>((bgra >> 16) & 0xFFu) * scale + 0.5f, 0.0f, 255.0f));
+	const uint32_t g = static_cast<uint32_t>(std::clamp(static_cast<float>((bgra >>  8) & 0xFFu) * scale + 0.5f, 0.0f, 255.0f));
+	const uint32_t b = static_cast<uint32_t>(std::clamp(static_cast<float>( bgra        & 0xFFu) * scale + 0.5f, 0.0f, 255.0f));
+	return (bgra & 0xFF000000u) | (r << 16) | (g << 8) | b;
 }
 
 // Single-frame, single-thread scratch — re-used across mesh draws.
@@ -74,6 +92,7 @@ std::vector<uint16_t>   g_idxScratch;
 std::vector<Vector3>    g_skinPos;
 std::vector<Vector3>    g_skinNorm;
 
+#ifdef BGFX_PHASE_DIAGNOSTICS
 // Phase D11 diagnostic logger — fires once per unique mesh-name encountered
 // by Render_Mesh_Direct_Bgfx. Mirrors the Surface_Warn_Once pattern in
 // surfaceclass.cpp. Output is grep-able via "[PhaseD11:directsubmit]".
@@ -133,6 +152,7 @@ void Diag_LogDirectSubmit_Once(MeshClass& mesh, MeshModelClass* model)
 	}
 	std::fprintf(stderr, "\n");
 }
+#endif
 
 }  // namespace
 
@@ -151,6 +171,7 @@ const char* Direct_Submit_Status_Name(DirectSubmitStatus s)
 	return "unknown";
 }
 
+#ifdef BGFX_PHASE_DIAGNOSTICS
 // [PhaseD13c] per-frame mesh-name → tris accumulator. Cleared in
 // Phase_D13c_Mesh_Frame_End. Single-threaded (renderer thread).
 namespace {
@@ -161,9 +182,11 @@ std::unordered_map<std::string, PhaseD13cMeshAcc>& Phase_D13c_Map()
 	return s_map;
 }
 }
+#endif
 
 void Phase_D13c_Mesh_Frame_End(unsigned frameIndex)
 {
+#ifdef BGFX_PHASE_DIAGNOSTICS
 	auto& m = Phase_D13c_Map();
 	if (frameIndex == 1 || frameIndex == 30 || frameIndex == 60 || frameIndex == 120 ||
 	    frameIndex == 300 || frameIndex == 600 || frameIndex == 1200 ||
@@ -184,6 +207,9 @@ void Phase_D13c_Mesh_Frame_End(unsigned frameIndex)
 		std::fprintf(stderr, "\n");
 	}
 	m.clear();
+#else
+	(void)frameIndex;
+#endif
 }
 
 DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rinfo)
@@ -191,17 +217,20 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 	IRenderBackend* b = RenderBackendRuntime::Get_Active();
 	if (b == nullptr)
 		return kDirectSubmit_NoBackend;
+#ifdef BGFX_PHASE_DIAGNOSTICS
 	static bool s_hookRegistered = false;
 	if (!s_hookRegistered) {
 		BgfxBackend::Set_Frame_End_Diagnostic_Hook(&Phase_D13c_Mesh_Frame_End);
 		s_hookRegistered = true;
 	}
+#endif
 	b->Set_Source_Tag(IRenderBackend::kSrcMeshDirect);
 
 	MeshModelClass* model = mesh.Peek_Model();
 	if (model == nullptr)
 		return kDirectSubmit_NoModel;
 
+#ifdef BGFX_PHASE_DIAGNOSTICS
 	{
 		const char* nm = mesh.Get_Name();
 		if (nm != nullptr) {
@@ -211,9 +240,8 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 		}
 	}
 
-	// Phase D11: log this mesh's identity + material state on first sight.
-	// Cheap: dedup is a small linear scan, fires once per unique name.
 	Diag_LogDirectSubmit_Once(mesh, model);
+#endif
 
 	const bool isSkin = model->Get_Flag(MeshGeometryClass::SKIN);
 
@@ -247,15 +275,16 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 		if (const uint16* blinks = model->Get_Vertex_Bone_Links()) {
 			for (int i = 0; i < vCount; ++i) {
 				if (blinks[i] >= np) {
+#ifdef BGFX_PHASE_DIAGNOSTICS
 					static std::unordered_set<std::string> skipped;
 					const char* mname = mesh.Get_Name();
 					if (mname == nullptr) mname = "<unnamed>";
 					if (skipped.size() < 256 && skipped.emplace(mname).second) {
 						std::fprintf(stderr,
-							"[PhaseD13c3:skipBoneOOR] name=%s htreePivots=%d badBoneIdx=%d "
-							"(stubbed Get_HTree → 1-pivot fallback; bgfx infantry collapses)\n",
+							"[PhaseD13c3:skipBoneOOR] name=%s htreePivots=%d badBoneIdx=%d\n",
 							mname, np, blinks[i]);
 					}
+#endif
 					return kDirectSubmit_SkinBoneOutOfRange;
 				}
 			}
@@ -265,11 +294,6 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 	const Vector3*   pos     = nullptr;
 	const Vector3*   norm    = nullptr;
 	if (isSkin) {
-		// MeshClass::Get_Deformed_Vertices does CPU skinning via HTree
-		// bone transforms (which the HLOD update has placed in world
-		// space), so the produced verts are submission-ready and the
-		// world transform passed to the backend below is Identity —
-		// matching the VisRasterizer precedent in mesh.cpp.
 		g_skinPos.resize(static_cast<size_t>(vCount));
 		g_skinNorm.resize(static_cast<size_t>(vCount));
 		mesh.Get_Deformed_Vertices(g_skinPos.data(), g_skinNorm.data());
@@ -280,27 +304,52 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 		norm = model->Get_Vertex_Normal_Array();
 	}
 
-	const Vector2*   uv      = model->Get_UV_Array_By_Index(0);
 	const unsigned*  diffuse = model->Get_Color_Array(0, /*create*/ false);
 	const TriIndex*  tris    = model->Get_Polygon_Array();
 
 	if (pos == nullptr || tris == nullptr)
 		return kDirectSubmit_NoVertsOrTris;
 
-	g_vertScratch.resize(static_cast<size_t>(vCount));
-	for (int i = 0; i < vCount; ++i)
-	{
-		DirectVert& v = g_vertScratch[i];
-		v.pos[0]  = pos[i].X;
-		v.pos[1]  = pos[i].Y;
-		v.pos[2]  = pos[i].Z;
-		v.norm[0] = norm ? norm[i].X : 0.f;
-		v.norm[1] = norm ? norm[i].Y : 0.f;
-		v.norm[2] = norm ? norm[i].Z : 1.f;
-		v.diffuse = diffuse ? diffuse[i] : 0xFFFFFFFFu;
-		v.uv[0]   = uv ? uv[i].X : 0.f;
-		v.uv[1]   = uv ? uv[i].Y : 0.f;
-	}
+	const float alphaOverride = rinfo.alphaOverride;
+	const bool  hasAlphaOv    = (alphaOverride < 0.999f);
+	const bool  isAdditiveMesh = mesh.Is_Additive();
+
+	auto fillPassVerts = [&](int pass) -> VertexLayoutDesc {
+		const Vector2* uv0 = model->Get_UV_Array(pass, 0);
+		if (uv0 == nullptr)
+			uv0 = model->Get_UV_Array_By_Index(0);
+		const Vector2* uv1 = model->Get_UV_Array(pass, 1);
+
+		g_vertScratch.resize(static_cast<size_t>(vCount));
+		for (int i = 0; i < vCount; ++i)
+		{
+			DirectVert& v = g_vertScratch[i];
+			v.pos[0]  = pos[i].X;
+			v.pos[1]  = pos[i].Y;
+			v.pos[2]  = pos[i].Z;
+			v.norm[0] = norm ? norm[i].X : 0.f;
+			v.norm[1] = norm ? norm[i].Y : 0.f;
+			v.norm[2] = norm ? norm[i].Z : 1.f;
+			uint32_t col = diffuse ? diffuse[i] : 0xFFFFFFFFu;
+			if (hasAlphaOv)
+				col = isAdditiveMesh ? ScaleColorRGB(col, alphaOverride) : ScaleColorAlpha(col, alphaOverride);
+			v.diffuse = col;
+			v.uv0[0]  = uv0 ? uv0[i].X : 0.f;
+			v.uv0[1]  = uv0 ? uv0[i].Y : 0.f;
+			v.uv1[0]  = uv1 ? uv1[i].X : 0.f;
+			v.uv1[1]  = uv1 ? uv1[i].Y : 0.f;
+		}
+		return BuildLayout(uv1 != nullptr);
+	};
+
+	auto applyAlphaOverrideShader = [&](ShaderClass s) -> ShaderClass {
+		if (hasAlphaOv && !isAdditiveMesh)
+		{
+			s.Set_Src_Blend_Func(ShaderClass::SRCBLEND_SRC_ALPHA);
+			s.Set_Dst_Blend_Func(ShaderClass::DSTBLEND_ONE_MINUS_SRC_ALPHA);
+		}
+		return s;
+	};
 
 	g_idxScratch.resize(static_cast<size_t>(triCount) * 3u);
 	for (int i = 0; i < triCount; ++i)
@@ -310,9 +359,7 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 		g_idxScratch[i * 3 + 2] = static_cast<uint16_t>(tris[i].K);
 	}
 
-	// [PhaseD13c.2] one-shot bbox + skin-bone diagnostic per unique mesh
-	// name. Confirms whether collapsed (zero-extent) skinned vertices
-	// are the silver-rectangle source.
+#ifdef BGFX_PHASE_DIAGNOSTICS
 	{
 		static std::unordered_set<std::string> seenBbox;
 		const char* mname = mesh.Get_Name();
@@ -326,63 +373,35 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 				if (pos[i].Y < minY) minY = pos[i].Y; else if (pos[i].Y > maxY) maxY = pos[i].Y;
 				if (pos[i].Z < minZ) minZ = pos[i].Z; else if (pos[i].Z > maxZ) maxZ = pos[i].Z;
 			}
-			const float extX = maxX - minX;
-			const float extY = maxY - minY;
-			const float extZ = maxZ - minZ;
 			std::fprintf(stderr,
-				"[PhaseD13c2:bbox] name=%s skin=%d verts=%d ext=(%.2f,%.2f,%.2f) min=(%.2f,%.2f,%.2f) max=(%.2f,%.2f,%.2f)",
-				mname, isSkin ? 1 : 0, vCount,
-				extX, extY, extZ, minX, minY, minZ, maxX, maxY, maxZ);
-			if (isSkin && htree != nullptr) {
-				const int np = htree->Num_Pivots();
-				int maxBoneIdx = 0;
-				int oobCount = 0;
-				if (const uint16* blinks = const_cast<MeshModelClass*>(model)->Get_Vertex_Bone_Links()) {
-					for (int i = 0; i < vCount; ++i) {
-						const int b = blinks[i];
-						if (b > maxBoneIdx) maxBoneIdx = b;
-						if (b >= np) ++oobCount;
-					}
-				}
-				std::fprintf(stderr,
-					" htreePivots=%d maxBone=%d oobBonelinks=%d/%d",
-					np, maxBoneIdx, oobCount, vCount);
-				const int n = (np < 3) ? np : 3;
-				for (int p = 0; p < n; ++p) {
-					const Vector3 t = htree->Get_Transform(p).Get_Translation();
-					std::fprintf(stderr, " bone%d.t=(%.2f,%.2f,%.2f)",
-						p, t.X, t.Y, t.Z);
-				}
-			}
-			std::fprintf(stderr, "\n");
+				"[PhaseD13c2:bbox] name=%s skin=%d verts=%d ext=(%.2f,%.2f,%.2f)\n",
+				mname, isSkin ? 1 : 0, vCount, maxX - minX, maxY - minY, maxZ - minZ);
 		}
 	}
+#endif
 
-	const VertexLayoutDesc layout = BuildLayout();
 	const int passCount = model->Get_Pass_Count();
 	const bool needsMultiPass = (passCount > 1);
-	// Phase D15 — `Has_Shader_Array(0)` means Shader[0] is zero-init while the
-	// real shader bits live in ShaderArray[0]; if we let the fast path's
-	// `Get_Single_Shader(0)` see that zero, BuildStateMask emits no color/Z
-	// write and the mesh renders invisibly.
 	const bool needsArray =
 		model->Has_Texture_Array(0, 0) || model->Has_Texture_Array(0, 1)
 		|| model->Has_Shader_Array(0);
 
-	// Phase D12 fast path — bit-for-bit D10 behaviour for the common
-	// single-pass / single-texture case. The 85+ inventory meshes that
-	// already rendered correctly post-D10 take this branch unchanged
-	// (state-setter order matters for the bgfx pipeline; reordering it
-	// even with equivalent operations produced regressions).
 	if (!needsMultiPass && !needsArray)
 	{
+		const VertexLayoutDesc layout = fillPassVerts(0);
 		if (VertexMaterialClass* vmat = model->Peek_Material(0, 0))
 			DX8Wrapper::Set_Material(vmat);
 		if (TextureClass* tex0 = model->Peek_Single_Texture(0, 0))
 			DX8Wrapper::Set_Texture(0, tex0);
 		else
 			DX8Wrapper::Set_Texture(0, static_cast<TextureBaseClass*>(nullptr));
-		DX8Wrapper::Set_Shader(model->Get_Single_Shader(0));
+		if (TextureClass* tex1 = model->Peek_Single_Texture(0, 1))
+			DX8Wrapper::Set_Texture(1, tex1);
+		else
+			DX8Wrapper::Set_Texture(1, static_cast<TextureBaseClass*>(nullptr));
+		DX8Wrapper::Set_Shader(applyAlphaOverrideShader(model->Get_Single_Shader(0)));
+		if (hasAlphaOv && !isAdditiveMesh)
+			DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHAREF, static_cast<unsigned>(0x60 * alphaOverride));
 
 		DX8Wrapper::Set_Transform(D3DTS_WORLD,
 		                          isSkin ? Matrix3D::Identity : mesh.Get_Transform());
@@ -397,15 +416,13 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 			layout,
 			g_idxScratch.data(),
 			static_cast<unsigned>(g_idxScratch.size()));
+		if (hasAlphaOv && !isAdditiveMesh)
+			DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHAREF, 0x60);
 
 		return kDirectSubmit_Submitted;
 	}
 
-	// Phase D12 slow path — multi-pass material and/or per-polygon
-	// texture array. Engaged only when the matdesc requires it; D11
-	// catalogued exactly four ZH menu meshes that need this:
-	//   PMWALLCHN3, UIRGRD_SKN.MUZZLEFX01, UITUNF_SKN.MUZZLEFX01 (arrays)
-	//   CVJUNK_D.WINDOWS (multi-pass).
+#ifdef BGFX_PHASE_DIAGNOSTICS
 	{
 		static std::unordered_set<std::string> seenSlow;
 		const char* mname = model->Get_Name();
@@ -419,37 +436,30 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 				model->Has_Shader_Array(0) ? 1 : 0);
 		}
 	}
-	// Vertex buffer is shared across passes (matdesc pattern is
-	// "shared geometry, varying state per pass"); only material /
-	// shader / texture rebind per pass.
+#endif
 	const Matrix3D worldXform =
 		isSkin ? Matrix3D::Identity : mesh.Get_Transform();
 	const int kPasses = passCount > 0 ? passCount : 1;
 
 	for (int pass = 0; pass < kPasses && pass < MeshMatDescClass::MAX_PASSES; ++pass)
 	{
+		const VertexLayoutDesc layout = fillPassVerts(pass);
 		if (VertexMaterialClass* vmat = model->Peek_Material(0, pass))
 			DX8Wrapper::Set_Material(vmat);
 
-		// Phase D15 — when the matdesc stores per-polygon shaders in
-		// ShaderArray[pass], `Get_Single_Shader(pass)` returns the zero-init
-		// Shader[pass] field (all-zero ShaderBits → BuildStateMask drops
-		// color/depth writes → invisible mesh). `Get_Shader(0, pass)` falls
-		// back to ShaderArray[pass]->Get_Element(0), which is the actual
-		// per-polygon shader. ABBTCMDHQ.BUILDING / .CROWS NEST and
-		// ZBSUPPLYDK.BOX01 hit this path.
 		const bool arrayShader = model->Has_Shader_Array(pass);
-		ShaderClass passShader = arrayShader
+		ShaderClass passShader = applyAlphaOverrideShader(arrayShader
 			? model->Get_Shader(0, pass)
-			: model->Get_Single_Shader(pass);
+			: model->Get_Single_Shader(pass));
 		DX8Wrapper::Set_Shader(passShader);
+		if (hasAlphaOv && !isAdditiveMesh)
+			DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHAREF, static_cast<unsigned>(0x60 * alphaOverride));
 
 		const bool arrayTex0 = model->Has_Texture_Array(pass, 0);
 		const bool arrayTex1 = model->Has_Texture_Array(pass, 1);
 
 		if (!arrayTex0 && !arrayTex1 && !arrayShader)
 		{
-			// Multi-pass with single textures per stage: one draw per pass.
 			if (TextureClass* tex0 = model->Peek_Single_Texture(pass, 0))
 				DX8Wrapper::Set_Texture(0, tex0);
 			else
@@ -472,10 +482,6 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 		}
 		else
 		{
-			// Per-polygon texture/shader-array path: scan triangles, batch
-			// contiguous runs of equal (tex0, tex1, shader) into single draws.
-			// `Peek_Texture(pidx, pass, stage)` and `Get_Shader(pidx, pass)`
-			// each handle the array-vs-single fallback themselves.
 			int runStart = 0;
 			TextureClass* runTex0 = model->Peek_Texture(0, pass, 0);
 			TextureClass* runTex1 = arrayTex1
@@ -484,10 +490,9 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 			ShaderClass runShader = passShader;
 
 			auto submitRun = [&](int endTri) {
-				// Re-issue per run; Set_Shader is a no-op when the bits
-				// match the cached value, so this is cheap when the run
-				// shader didn't actually change.
 				DX8Wrapper::Set_Shader(runShader);
+				if (hasAlphaOv && !isAdditiveMesh)
+					DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHAREF, static_cast<unsigned>(0x60 * alphaOverride));
 				if (runTex0)
 					DX8Wrapper::Set_Texture(0, runTex0);
 				else
@@ -517,20 +522,24 @@ DirectSubmitStatus Render_Mesh_Direct_Bgfx(MeshClass& mesh, RenderInfoClass& rin
 				TextureClass* t1 = arrayTex1
 					? model->Peek_Texture(i, pass, 1)
 					: runTex1;
+				const ShaderClass triShader = arrayShader
+					? applyAlphaOverrideShader(model->Get_Shader(i, pass))
+					: runShader;
 				const bool shaderChanged = arrayShader
-					&& (model->Get_Shader(i, pass).Get_Bits()
-					    != runShader.Get_Bits());
+					&& (triShader.Get_Bits() != runShader.Get_Bits());
 				if (t0 != runTex0 || t1 != runTex1 || shaderChanged) {
 					submitRun(i);
 					runStart = i;
 					runTex0 = t0;
 					runTex1 = t1;
 					if (shaderChanged)
-						runShader = model->Get_Shader(i, pass);
+						runShader = triShader;
 				}
 			}
 			submitRun(triCount);
 		}
+		if (hasAlphaOv && !isAdditiveMesh)
+			DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHAREF, 0x60);
 	}
 
 	return kDirectSubmit_Submitted;

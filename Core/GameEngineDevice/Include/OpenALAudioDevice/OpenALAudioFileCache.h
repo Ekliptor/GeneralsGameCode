@@ -58,7 +58,7 @@ public:
 	// with FFmpeg, uploads via alBufferData, and records an entry. Subsequent
 	// calls bump a refcount and hand back the same buffer. Returns 0 on
 	// failure.
-	ALuint openBuffer(const AsciiString& path);
+	ALuint openBuffer(const AsciiString& path, Bool countAgainstBudget = TRUE);
 
 	// Drop one reference. When the count drops to zero the buffer becomes a
 	// candidate for eviction; actual alDeleteBuffers happens lazily when we
@@ -75,10 +75,11 @@ private:
 	struct Entry
 	{
 		AsciiString  path;
-		ALuint       buffer   = 0;
-		Int          refCount = 0;
-		size_t       byteSize = 0;
-		uint64_t     lastUsed = 0;
+		ALuint       buffer          = 0;
+		Int          refCount        = 0;
+		size_t       byteSize        = 0;
+		uint64_t     lastUsed        = 0;
+		Bool         countedInBudget = TRUE;
 	};
 
 	void evictIfNeeded(size_t incomingBytes);

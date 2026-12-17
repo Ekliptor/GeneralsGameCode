@@ -258,36 +258,18 @@ WindowMsgHandledType LeftHUDInput( GameWindow *window, UnsignedInt msg,
 
 				const DrawableList *drawableList = TheInGameUI->getAllSelectedLocalDrawables(); // locally-owned only
 
-				// Scroll the camera unless at least one of the selected units is
-				// actually mobile. Skirmish auto-selects the player's Command
-				// Center (GameLogic::findAndSelectCommandCenter), and a CC is
-				// KINDOF_IMMOBILE — sending it MSG_DO_MOVETO does nothing
-				// visible, so a plain LMB on the minimap silently fails until
-				// the user manually deselects. Treat an all-immobile selection
-				// the same as no selection for minimap dispatch.
-				Bool hasMobileSelection = FALSE;
-				for (DrawableListCIt it = drawableList->begin(); it != drawableList->end(); ++it)
-				{
-					const Object *o = (*it) ? (*it)->getObject() : nullptr;
-					if (o && !o->isKindOf(KINDOF_IMMOBILE))
-					{
-						hasMobileSelection = TRUE;
-						break;
-					}
-				}
-
-				// see if the user wants to move the tactical view
-				if (	!hasMobileSelection ||
-					(! TheGlobalData->m_useAlternateMouse && msg == GWM_RIGHT_DOWN) ||
+				// see if the user explicitly used the camera-look mouse button
+				if (	(! TheGlobalData->m_useAlternateMouse && msg == GWM_RIGHT_DOWN) ||
 					(TheGlobalData->m_useAlternateMouse && msg == GWM_LEFT_DOWN)	)
 				{
 					TheTacticalView->userLookAt( &world );
 					break;
 				}
 
-				// evaluate any special powers that can be executed from the radar
+				// evaluate any special powers that can be executed from the radar BEFORE checking
+				// mobile selection — Command Centers and Superweapons are KINDOF_IMMOBILE!
 				const CommandButton *command = TheInGameUI->getGUICommand();
-				if( command &&
+				if( !drawableList->empty() && command &&
 					(command->getCommandType() == GUI_COMMAND_SPECIAL_POWER || command->getCommandType() == GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT) &&
 					BitIsSet( command->getOptions(), NEED_TARGET_POS )
 					)
@@ -297,37 +279,58 @@ WindowMsgHandledType LeftHUDInput( GameWindow *window, UnsignedInt msg,
 					TheGameClient->evaluateContextCommand( nullptr, &world, CommandTranslator::DO_COMMAND );
 
 				}
-				else if( command && command->getCommandType() == GUI_COMMAND_ATTACK_MOVE)
-				{
-					// Attack move has changed from a modifier to a command, so it moves up here.
-
-					GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_DO_ATTACKMOVETO );
-					msg->appendLocationArgument( world );
-
-					// Play the unit voice response
-					pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_ATTACKMOVETO);
-				}
 				else
 				{
-					GameMessage *newMsg = nullptr;
+					// Scroll the camera if nothing mobile is selected (e.g., empty selection or
+					// auto-selected Command Center with no targeted command active).
+					Bool hasMobileSelection = FALSE;
+					for (DrawableListCIt it = drawableList->begin(); it != drawableList->end(); ++it)
+					{
+						const Object *o = (*it) ? (*it)->getObject() : nullptr;
+						if (o && !o->isKindOf(KINDOF_IMMOBILE))
+						{
+							hasMobileSelection = TRUE;
+							break;
+						}
+					}
+					if (!hasMobileSelection)
+					{
+						TheTacticalView->userLookAt( &world );
+						break;
+					}
 
-					// Do the superweapon stuff here, before issuing these other messages
+					if( command && command->getCommandType() == GUI_COMMAND_ATTACK_MOVE)
+					{
+						// Attack move has changed from a modifier to a command, so it moves up here.
 
-					// GS Leaving commented out to show that isInAttackMoveToMode is NEVER SET.  It's a command now, not a modifier.
-//					if (TheInGameUI->isInAttackMoveToMode())
-//					{
-//						newMsg = TheMessageStream->appendMessage(GameMessage::MSG_DO_ATTACKMOVETO);
-//						newMsg->appendLocationArgument(world);
-//						// Play the unit voice response
-//						pickAndPlayUnitVoiceResponse(drawableList, GameMessage::MSG_DO_ATTACKMOVETO);
-//						break;
-//					}
+						GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_DO_ATTACKMOVETO );
+						msg->appendLocationArgument( world );
 
-					newMsg = TheMessageStream->appendMessage(GameMessage::MSG_DO_MOVETO);
-					newMsg->appendLocationArgument(world);
-					// Play the unit voice response
-					pickAndPlayUnitVoiceResponse(drawableList, GameMessage::MSG_DO_MOVETO);
+						// Play the unit voice response
+						pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_ATTACKMOVETO);
+					}
+					else
+					{
+						GameMessage *newMsg = nullptr;
 
+						// Do the superweapon stuff here, before issuing these other messages
+
+						// GS Leaving commented out to show that isInAttackMoveToMode is NEVER SET.  It's a command now, not a modifier.
+//						if (TheInGameUI->isInAttackMoveToMode())
+//						{
+//							newMsg = TheMessageStream->appendMessage(GameMessage::MSG_DO_ATTACKMOVETO);
+//							newMsg->appendLocationArgument(world);
+//							// Play the unit voice response
+//							pickAndPlayUnitVoiceResponse(drawableList, GameMessage::MSG_DO_ATTACKMOVETO);
+//							break;
+//						}
+
+						newMsg = TheMessageStream->appendMessage(GameMessage::MSG_DO_MOVETO);
+						newMsg->appendLocationArgument(world);
+						// Play the unit voice response
+						pickAndPlayUnitVoiceResponse(drawableList, GameMessage::MSG_DO_MOVETO);
+
+					}
 				}
 
 			}

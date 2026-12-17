@@ -39,6 +39,7 @@ public:
 	virtual void init() override;
 	virtual void reset() override;
 	virtual void update() override;
+	virtual void resetKeys() override;
 	virtual Bool getCapsState() override;
 
 	// Feeder called from the SDL event pump for SDL_EVENT_KEY_DOWN / KEY_UP.

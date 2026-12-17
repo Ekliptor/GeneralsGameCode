@@ -35,7 +35,7 @@
 #pragma once
 
 #include "WWLib/always.h"
-#include "WWLib/simplevec.h"
+#include "WWLib/Vector.h"
 #include "WWMath/vector2.h"
 
 #include "WW3D2/shader.h"

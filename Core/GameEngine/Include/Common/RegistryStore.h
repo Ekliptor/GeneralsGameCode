@@ -28,6 +28,7 @@
 #pragma once
 
 #include "Common/UserPreferences.h"
+#include <mutex>
 
 class RegistryStore : public UserPreferences
 {
@@ -57,6 +58,7 @@ public:
 
 private:
 	AsciiString makeKey(AsciiString path, AsciiString name) const;
+	mutable std::mutex m_mutex;
 	Bool m_useGeneralsRoot;
 };
 

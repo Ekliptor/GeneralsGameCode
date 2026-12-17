@@ -24,7 +24,7 @@
 
 #ifdef _WIN32
 
-#include <winsock.h>
+#include <winsock2.h>
 #include <ws2tcpip.h>
 
 #else // POSIX
@@ -47,6 +47,8 @@
 #ifndef INVALID_SOCKET
 #define INVALID_SOCKET (-1)
 #endif
+
+using SocketHandle = int;
 
 #ifndef WSAEWOULDBLOCK
 #define WSAEWOULDBLOCK EWOULDBLOCK

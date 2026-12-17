@@ -637,6 +637,10 @@ void SortingRendererClass::Flush_Sorting_Pool()
 			Renderer::Draw_Triangles((start - chunkOffset) * 3, end - start, 0, overlapping_vertex_count);
 			start = end;
 		}
+#ifndef RTS_RENDERER_DX8
+		if (backend)
+			backend->Set_Source_Tag(IRenderBackend::kSrcUnknown);
+#endif
 
 		chunkOffset += chunkCount;
 	}
@@ -710,6 +714,10 @@ void SortingRendererClass::Flush()
 	DynamicIBAccessClass::_Reset(false);
 	DynamicVBAccessClass::_Reset(false);
 
+#ifndef RTS_RENDERER_DX8
+	if (flushBackend)
+		flushBackend->Set_Source_Tag(IRenderBackend::kSrcUnknown);
+#endif
 
 	Renderer::Set_Transform(RenderTransform_View,old_view);
 	Renderer::Set_Transform(RenderTransform_World,old_world);

@@ -61,6 +61,7 @@ class TextureLoadTaskClass;
 class TextureClass;
 class CubeTextureClass;
 class VolumeTextureClass;
+class SurfaceClass;
 
 class TextureBaseClass : public RefCountClass
 {
@@ -220,6 +221,11 @@ public:
 	uintptr_t Peek_Bgfx_Render_Target() const { return BgfxRenderTarget; }
 	void      Set_Bgfx_Render_Target(uintptr_t h) { BgfxRenderTarget = h; }
 
+	// Persistent CPU backing surface for BGFX Get_Surface_Level(0) so repeated
+	// partial locks (W3DRadar, W3DShroud) preserve previously written pixels.
+	SurfaceClass* Peek_Bgfx_Backing_Surface() const { return BgfxBackingSurface; }
+	void          Set_Bgfx_Backing_Surface(SurfaceClass* surface) const;
+
 protected:
 
 	void Load_Locked_Surface();
@@ -264,6 +270,7 @@ private:
 	// Set_Render_Target can bind the RT while Set_Texture binds the sampler
 	// handle produced by Get_Render_Target_Texture.
 	uintptr_t BgfxRenderTarget = 0;
+	mutable SurfaceClass* BgfxBackingSurface = nullptr;
 
 	// Name
 	StringClass Name;

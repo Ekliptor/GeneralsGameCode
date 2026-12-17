@@ -39,7 +39,7 @@ namespace BgfxBootstrap
 	// Idempotent: creates the backend on first call, Resets on later
 	// calls with changed resolution / windowing. Returns false on bgfx
 	// init failure.
-	bool Ensure_Init(void* hwnd, int width, int height, bool windowed);
+	bool Ensure_Init(void* hwnd, int width, int height, bool windowed, bool resizeWindow = false);
 
 	// Drains the backend if one exists. Safe to call on a fresh / already
 	// shut-down bootstrap.

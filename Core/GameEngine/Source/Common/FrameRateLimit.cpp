@@ -34,9 +34,9 @@ FrameRateLimit::FrameRateLimit()
 	m_freq = freq.QuadPart;
 	m_start = start.QuadPart;
 #else
-	// steady_clock ticks in nanoseconds on macOS/Linux; use that as the unit.
 	m_freq = 1000000000LL;
-	m_start = (Int64)std::chrono::steady_clock::now().time_since_epoch().count();
+	m_start = std::chrono::duration_cast<std::chrono::nanoseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count();
 #endif
 }
 
@@ -68,8 +68,11 @@ Real FrameRateLimit::wait(UnsignedInt maxFps)
 	m_start = tick.QuadPart;
 	return (Real)elapsedSeconds;
 #else
-	auto now = std::chrono::steady_clock::now();
-	Int64 tick = (Int64)now.time_since_epoch().count();
+	auto nowNs = []() -> Int64 {
+		return std::chrono::duration_cast<std::chrono::nanoseconds>(
+			std::chrono::steady_clock::now().time_since_epoch()).count();
+	};
+	Int64 tick = nowNs();
 	double elapsedSeconds = static_cast<double>(tick - m_start) / m_freq;
 	const double targetSeconds = 1.0 / maxFps;
 	const double sleepSeconds = targetSeconds - elapsedSeconds - 0.002;
@@ -79,8 +82,7 @@ Real FrameRateLimit::wait(UnsignedInt maxFps)
 
 	do
 	{
-		now = std::chrono::steady_clock::now();
-		tick = (Int64)now.time_since_epoch().count();
+		tick = nowNs();
 		elapsedSeconds = static_cast<double>(tick - m_start) / m_freq;
 	}
 	while (elapsedSeconds < targetSeconds);
@@ -92,9 +94,14 @@ Real FrameRateLimit::wait(UnsignedInt maxFps)
 
 void FrameRateLimit::reset()
 {
+#ifdef _WIN32
 	LARGE_INTEGER tick;
 	QueryPerformanceCounter(&tick);
 	m_start = tick.QuadPart;
+#else
+	m_start = std::chrono::duration_cast<std::chrono::nanoseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count();
+#endif
 }
 
 

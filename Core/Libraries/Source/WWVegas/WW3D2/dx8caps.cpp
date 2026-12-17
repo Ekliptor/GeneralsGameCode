@@ -1207,11 +1207,11 @@ void DX8Caps::Vendor_Specific_Hacks(const D3DADAPTER_IDENTIFIER8& adapter_id)
 		SupportNPatches              = false;                                    \
 		SupportBumpEnvmap            = false;                                    \
 		SupportBumpEnvmapLuminance   = false;                                    \
-		SupportZBias                 = true;                                     \
+		SupportZBias                 = false;                                    \
 		SupportAnisotropicFiltering  = true;                                     \
 		SupportModAlphaAddClr        = true;                                     \
 		SupportDot3                  = true;                                     \
-		SupportPointSprites          = true;                                     \
+		SupportPointSprites          = false;                                    \
 		SupportCubemaps              = true;                                     \
 		CanDoMultiPass               = true;                                     \
 		IsFogAllowed                 = true;                                     \

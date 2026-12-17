@@ -136,6 +136,50 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 	Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
 	Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
 
+#ifndef RTS_RENDERER_DX8
+	SurfaceClass *surf = Get_Surface_Level(0);
+	if (!surf)
+		return Get_Height();
+	SurfaceClass::SurfaceDescription sd;
+	surf->Get_Description(sd);
+	Int pitch = 0;
+	UnsignedByte *pBits = static_cast<UnsignedByte *>(surf->Lock(&pitch));
+	if (pBits && sd.Format == WW3D_FORMAT_A8R8G8B8)
+	{
+		const Int tilePixelExtent = TILE_PIXEL_EXTENT;
+		const Int pixelBytes = 4;
+		for (Int tileNdx = 0; tileNdx < buffer->getNumTiles(); tileNdx++)
+		{
+			TileData *pTile = buffer->getSourceTile(tileNdx);
+			if (!pTile) continue;
+			ICoord2D position = pTile->m_tileLocationInTexture;
+			if (position.x < 0) continue;
+			for (Int j = 0; j < tilePixelExtent; j++)
+			{
+				UnsignedByte *pBGR = pTile->getRGBDataForWidth(tilePixelExtent);
+				pBGR += (tilePixelExtent - (1 + j)) * TILE_BYTES_PER_PIXEL * tilePixelExtent;
+				const Int row = position.y + j;
+				if (row < 0 || static_cast<unsigned>(row) >= sd.Height) continue;
+				UnsignedByte *pBGRA = pBits + row * pitch + position.x * pixelBytes;
+				for (Int i = 0; i < tilePixelExtent; i++)
+				{
+					if (position.x + i >= 0 && static_cast<unsigned>(position.x + i) < sd.Width)
+					{
+						pBGRA[0] = pBGR[0];
+						pBGRA[1] = pBGR[1];
+						pBGRA[2] = pBGR[2];
+						pBGRA[3] = pBGR[3];
+					}
+					pBGRA += pixelBytes;
+					pBGR += TILE_BYTES_PER_PIXEL;
+				}
+			}
+		}
+		surf->Unlock();
+	}
+	REF_PTR_RELEASE(surf);
+	return static_cast<Int>(sd.Height);
+#else
 	IDirect3DSurface8 *surface_level;
 	D3DSURFACE_DESC surface_desc;
 	D3DLOCKED_RECT locked_rect;
@@ -198,6 +242,7 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 		DX8_ErrorCode(Peek_D3D_Texture()->SetLOD((DWORD)WW3D::Get_Texture_Reduction()));
 	}
 	return(surface_desc.Height);
+#endif
 }
 
 

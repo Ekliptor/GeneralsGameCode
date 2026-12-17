@@ -53,4 +53,7 @@ namespace SDLDevice
 	// dims so the swap-chain drawable matches the native view and the
 	// viewport covers the full framebuffer.
 	bool getWindowPixelSize(int &w, int &h);
+
+	// Apply a new logical window size and windowed/fullscreen state to TheSDLWindow.
+	void setWindowResolution(int w, int h, bool windowed);
 }

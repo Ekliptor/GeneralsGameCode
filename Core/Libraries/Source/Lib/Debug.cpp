@@ -117,7 +117,7 @@ static DebugLogHandler theLogHandler = nullptr;
 #ifdef _WIN32
 static CRITICAL_SECTION theLogCriticalSection;
 #else
-static pthread_mutex_t theLogCriticalSection = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t theLogCriticalSection;
 #endif
 static bool theLogCriticalSectionInitialized = false;
 #endif
@@ -182,8 +182,12 @@ static int MessageBoxWrapper( LPCSTR lpText, LPCSTR lpCaption, UINT uType )
 	HWND threadHWND = getThreadHWND();
 	return ::MessageBox(threadHWND, lpText, lpCaption, uType);
 #else
-	(void)uType;
 	fprintf(stderr, "[%s] %s\n", lpCaption ? lpCaption : "Debug", lpText ? lpText : "");
+	const UINT buttons = (uType & 0x0Fu);
+	if (buttons == MB_ABORTRETRYIGNORE)
+		return IDIGNORE;
+	if (buttons == MB_YESNO || buttons == MB_YESNOCANCEL)
+		return IDYES;
 	return IDOK;
 #endif
 }
@@ -434,6 +438,12 @@ void DebugInit(int flags)
 		{
 #ifdef _WIN32
 			::InitializeCriticalSection(&theLogCriticalSection);
+#else
+			pthread_mutexattr_t attr;
+			pthread_mutexattr_init(&attr);
+			pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+			pthread_mutex_init(&theLogCriticalSection, &attr);
+			pthread_mutexattr_destroy(&attr);
 #endif
 			theLogCriticalSectionInitialized = true;
 		}

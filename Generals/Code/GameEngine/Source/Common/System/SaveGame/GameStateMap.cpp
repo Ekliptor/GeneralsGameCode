@@ -536,12 +536,16 @@ void GameStateMap::clearScratchPadMaps()
 	for ( const auto& entry : std::filesystem::directory_iterator( saveDir, ec ) )
 	{
 		if ( ec ) break;
-		if ( !entry.is_regular_file() ) continue;
+		std::error_code entryEc;
+		if ( !entry.is_regular_file( entryEc ) || entryEc ) continue;
 		auto& p = entry.path();
 		std::string ext = p.extension().string();
 		for ( auto& c : ext ) c = (char)tolower((unsigned char)c);
 		if ( ext == ".map" )
-			std::filesystem::remove( p, ec );
+		{
+			std::error_code removeEc;
+			std::filesystem::remove( p, removeEc );
+		}
 	}
 #endif
 }

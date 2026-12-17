@@ -35,12 +35,15 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "surfaceclass.h"
+#include "WWMath/vector3.h"
+#include <cmath>
 #ifdef RTS_RENDERER_DX8
+#include "colorspace.h"
 #include "formconv.h"
 #include "dx8wrapper.h"
 #include "WWMath/vector2i.h"
-#include "colorspace.h"
 #include <d3dx8.h>
+#endif
 
 void Convert_Pixel(Vector3 &rgb, const SurfaceClass::SurfaceDescription &sd, const unsigned char * pixel)
 {
@@ -143,6 +146,8 @@ void Convert_Pixel(unsigned char * pixel,const SurfaceClass::SurfaceDescription 
 		WWASSERT(0);
 	}
 }
+
+#ifdef RTS_RENDERER_DX8
 
 /*************************************************************************
 **                             SurfaceClass
@@ -724,6 +729,7 @@ void SurfaceClass::Hue_Shift(const Vector3 &hsv_shift)
 #include "vector2i.h"
 #include "IRenderBackend.h"
 #include "RenderBackendRuntime.h"
+#include <algorithm>
 #include <cstring>
 #include <cstdio>
 
@@ -1209,11 +1215,88 @@ bool SurfaceClass::Is_Monochrome()
 	return true;
 }
 
-void SurfaceClass::Hue_Shift(const Vector3& /*hsv_shift*/)
+void SurfaceClass::Hue_Shift(const Vector3& hsv_shift)
 {
-	// Requires the full Convert_Pixel/Recolor plumbing above — that code is
-	// DX8-branch-local today. No bgfx caller yet; defer until one exists.
-	Surface_Warn_Once("Hue_Shift");
+	if (!CpuPixels || CpuWidth == 0 || CpuHeight == 0)
+		return;
+	SurfaceDescription sd;
+	Get_Description(sd);
+	const unsigned bpp = Surface_BPP(sd.Format);
+	if (bpp == 0)
+		return;
+	if (sd.Format != WW3D_FORMAT_A8R8G8B8 && sd.Format != WW3D_FORMAT_X8R8G8B8 &&
+	    sd.Format != WW3D_FORMAT_R8G8B8   && sd.Format != WW3D_FORMAT_A4R4G4B4 &&
+	    sd.Format != WW3D_FORMAT_A1R5G5B5 && sd.Format != WW3D_FORMAT_R5G6B5)
+	{
+		Surface_Warn_Once("Hue_Shift unsupported format");
+		return;
+	}
+
+	int pitch = 0;
+	unsigned char* bits = static_cast<unsigned char*>(Lock(&pitch));
+	if (!bits)
+		return;
+	auto recolorRgb = [](Vector3& rgb, const Vector3& shift) {
+		const float maxC = std::max(rgb.X, std::max(rgb.Y, rgb.Z));
+		const float minC = std::min(rgb.X, std::min(rgb.Y, rgb.Z));
+		Vector3 hsv;
+		hsv.Z = maxC;
+		hsv.Y = (maxC != 0.0f) ? ((maxC - minC) / maxC) : 0.0f;
+		if (hsv.Y == 0.0f) {
+			hsv.X = -1.0f;
+		} else {
+			const float delta = maxC - minC;
+			if (rgb.X == maxC)      hsv.X = (rgb.Y - rgb.Z) / delta;
+			else if (rgb.Y == maxC) hsv.X = 2.0f + (rgb.Z - rgb.X) / delta;
+			else                    hsv.X = 4.0f + (rgb.X - rgb.Y) / delta;
+			hsv.X *= 60.0f;
+			if (hsv.X < 0.0f) hsv.X += 360.0f;
+		}
+		if (hsv.X < 0.0f) hsv += Vector3(0.0f, 0.0f, shift.Z);
+		else              hsv += shift;
+		if (hsv.X < 0.0f)   hsv.X += 360.0f;
+		if (hsv.X > 360.0f) hsv.X -= 360.0f;
+		hsv.Y = std::clamp(hsv.Y, 0.0f, 1.0f);
+		hsv.Z = std::clamp(hsv.Z, 0.0f, 1.0f);
+		const float s = hsv.Y;
+		const float v = hsv.Z;
+		if (s == 0.0f) {
+			rgb.Set(v, v, v);
+		} else {
+			float h = (hsv.X >= 360.0f) ? 0.0f : hsv.X;
+			h /= 60.0f;
+			const int i = static_cast<int>(std::floor(h));
+			const float f = h - static_cast<float>(i);
+			const float p = v * (1.0f - s);
+			const float q = v * (1.0f - s * f);
+			const float t = v * (1.0f - s * (1.0f - f));
+			switch (i) {
+			case 0: rgb.Set(v, t, p); break;
+			case 1: rgb.Set(q, v, p); break;
+			case 2: rgb.Set(p, v, t); break;
+			case 3: rgb.Set(p, q, v); break;
+			case 4: rgb.Set(t, p, v); break;
+			case 5: rgb.Set(v, p, q); break;
+			default: rgb.Set(v, t, p); break;
+			}
+		}
+	};
+
+	Vector3 rgb;
+	for (unsigned y = 0; y < sd.Height; ++y)
+	{
+		for (unsigned x = 0; x < sd.Width; ++x)
+		{
+			Convert_Pixel(rgb, sd, &bits[x * bpp]);
+			recolorRgb(rgb, hsv_shift);
+			rgb.X = std::clamp(rgb.X, 0.0f, 1.0f);
+			rgb.Y = std::clamp(rgb.Y, 0.0f, 1.0f);
+			rgb.Z = std::clamp(rgb.Z, 0.0f, 1.0f);
+			Convert_Pixel(&bits[x * bpp], sd, rgb);
+		}
+		bits += pitch;
+	}
+	Unlock();
 }
 
 #endif // RTS_RENDERER_DX8

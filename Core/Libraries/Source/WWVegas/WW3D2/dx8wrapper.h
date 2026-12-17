@@ -651,6 +651,11 @@ protected:
 	static bool Find_Z_Mode(D3DFORMAT colorbuffer,D3DFORMAT backbuffer, D3DFORMAT *zmode);
 	static bool Test_Z_Mode(D3DFORMAT colorbuffer,D3DFORMAT backbuffer, D3DFORMAT zmode);
 	static void Compute_Caps(WW3DFormat display_format);
+#ifndef RTS_RENDERER_DX8
+	static void On_Bgfx_Render_State_Changed(D3DRENDERSTATETYPE state, unsigned value);
+	static void Clear_Bgfx_Render_State_Overrides();
+	static void Set_Bgfx_Ambient(const Vector3& color);
+#endif
 
 	/*
 	** Protected Member Variables
@@ -861,6 +866,9 @@ WWINLINE void DX8Wrapper::Set_Ambient(const Vector3& color)
 {
 	Ambient_Color=color;
 	Set_DX8_Render_State(D3DRS_AMBIENT, DX8Wrapper::Convert_Color(color,0.0f));
+#ifndef RTS_RENDERER_DX8
+	Set_Bgfx_Ambient(color);
+#endif
 }
 
 // ----------------------------------------------------------------------------
@@ -886,12 +894,20 @@ WWINLINE void DX8Wrapper::Set_DX8_Light(int index, D3DLIGHT8* light)
 		DX8CALL(SetLight(index,light));
 		DX8CALL(LightEnable(index,TRUE));
 		CurrentDX8LightEnables[index]=true;
+#ifndef RTS_RENDERER_DX8
+		if (index >= 0 && index < 4)
+			Set_Light(static_cast<unsigned>(index), light);
+#endif
 		SNAPSHOT_SAY(("DX8 - SetLight %d",index));
 	}
 	else if (CurrentDX8LightEnables[index]) {
 		DX8_RECORD_LIGHT_CHANGE();
 		CurrentDX8LightEnables[index]=false;
 		DX8CALL(LightEnable(index,FALSE));
+#ifndef RTS_RENDERER_DX8
+		if (index >= 0 && index < 4)
+			Set_Light(static_cast<unsigned>(index), static_cast<const D3DLIGHT8*>(nullptr));
+#endif
 		SNAPSHOT_SAY(("DX8 - DisableLight %d",index));
 	}
 }
@@ -913,6 +929,9 @@ WWINLINE void DX8Wrapper::Set_DX8_Render_State(D3DRENDERSTATETYPE state, unsigne
 
 	RenderStates[state]=value;
 	DX8CALL(SetRenderState( state, value ));
+#ifndef RTS_RENDERER_DX8
+	On_Bgfx_Render_State_Changed(state, value);
+#endif
 	DX8_RECORD_RENDER_STATE_CHANGE();
 }
 
@@ -1231,6 +1250,9 @@ WWINLINE void DX8Wrapper::Set_Shader(const ShaderClass& shader)
 	if (!ShaderClass::ShaderDirty && ((unsigned&)shader==(unsigned&)render_state.shader)) {
 		return;
 	}
+#ifndef RTS_RENDERER_DX8
+	Clear_Bgfx_Render_State_Overrides();
+#endif
 	render_state.shader=shader;
 	render_state_changed|=SHADER_CHANGED;
 
@@ -1337,6 +1359,9 @@ WWINLINE void DX8Wrapper::Get_Transform(D3DTRANSFORMSTATETYPE transform, Matrix4
 		if (render_state_changed&VIEW_IDENTITY) m.Make_Identity();
 		else m=render_state.view;
 		break;
+	case D3DTS_PROJECTION:
+		m=render_state.projection;
+		break;
 	default:
 		D3DMATRIX dxm;
 		DX8CALL(GetTransform(transform,&dxm));
@@ -1363,6 +1388,9 @@ WWINLINE void DX8Wrapper::Set_Render_State(const RenderStateStruct& state)
 
 	render_state=state;
 	render_state_changed=0xffffffff;
+#ifndef RTS_RENDERER_DX8
+	Clear_Bgfx_Render_State_Overrides();
+#endif
 
 	if (render_state.index_buffer) {
 		render_state.index_buffer->Add_Engine_Ref();
@@ -1413,6 +1441,10 @@ WWINLINE RenderStateStruct::RenderStateStruct()
 	unsigned i;
 	for (i=0;i<MAX_VERTEX_STREAMS;++i) vertex_buffers[i]=0;
 	for (i=0;i<MAX_TEXTURE_STAGES;++i) Textures[i]=0;
+	for (i=0;i<4;++i) LightEnable[i]=false;
+	world.Make_Identity();
+	view.Make_Identity();
+	projection.Make_Identity();
 }
 
 WWINLINE RenderStateStruct::~RenderStateStruct()
@@ -1465,6 +1497,7 @@ WWINLINE RenderStateStruct& RenderStateStruct::operator= (const RenderStateStruc
 	shader=src.shader;
 	world=src.world;
 	view=src.view;
+	projection=src.projection;
 	for (i=0;i<MAX_VERTEX_STREAMS;++i) {
 		vertex_buffer_types[i]=src.vertex_buffer_types[i];
 	}

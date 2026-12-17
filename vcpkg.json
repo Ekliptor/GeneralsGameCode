@@ -8,7 +8,7 @@
     { "name": "ffmpeg", "platform": "!windows" },
     { "name": "openal-soft", "platform": "!windows" },
     { "name": "sdl3", "platform": "!windows" },
-    { "name": "curl", "platform": "!windows" }
+    "curl"
   ],
   "features": {
     "tracy": {

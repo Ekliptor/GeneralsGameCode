@@ -39,6 +39,7 @@
 //----------------------------------------------------------------------------
 
 class FFmpegFile;
+class OpenALAudioStream;
 struct AVFrame;
 struct SwsContext;
 struct SwrContext;
@@ -58,20 +59,30 @@ class FFmpegVideoStream : public VideoStream
 	protected:
 		Bool 			m_good = true;			///< Is the stream valid
 		Bool 			m_gotFrame = false;		///< Is the frame ready to be displayed
+		Bool			m_pendingDecode = true; ///< Deferred decode performed on frameDecompress()
+		Bool			m_suppressAudio = false;///< Discard audio while seeking in frameGoto()
+		Bool			m_paused = false;		///< Paused while application lacks focus
+		Int				m_logicalFrame = 0;		///< 0-based frame index reported to callers
+		Int				m_actualFrameCount = 0; ///< Clamped frame count if EOF occurs earlier than header
 		AVFrame 		*m_frame = nullptr;		///< Current frame
 		SwsContext 		*m_swsContext = nullptr;///< SWSContext for scaling
-		FFmpegFile		*m_ffmpegFile;			///< The AVUI abstraction											///< Bink streaming handle;
+		FFmpegFile		*m_ffmpegFile;			///< The AVUI abstraction
 		Char			*m_memFile;				///< Pointer to memory resident file
 		UnsignedInt64	m_startTime = 0;		///< Time the stream started
+		UnsignedInt64	m_pauseStartTime = 0;	///< Wall-clock ms when focus was lost
 		UnsignedByte *	m_audioBuffer = nullptr;///< Audio buffer for the stream
+		OpenALAudioStream *m_audioStream = nullptr; ///< Dedicated per-stream OpenAL audio queue
 		SwrContext *	m_swrContext = nullptr;	///< Resampler: decoded PCM → interleaved S16 for OpenAL
 		int				m_swrInRate = 0;		///< Cached input sample rate (detects format changes)
 		int				m_swrInChannels = 0;	///< Cached input channel count
 		int				m_swrInFmt = -1;		///< Cached input AVSampleFormat (stored as int to avoid header dep)
 
-		FFmpegVideoStream(FFmpegFile* file);																///< only BinkVideoPlayer can create these
+		FFmpegVideoStream(FFmpegFile* file);																///< only FFmpegVideoPlayer can create these
 		virtual ~FFmpegVideoStream();
 
+		void setVolume(Real volume);
+		void pause();
+		void resume();
 		static void onFrame(AVFrame *frame, int stream_idx, int stream_type, void *user_data);
 	public:
 

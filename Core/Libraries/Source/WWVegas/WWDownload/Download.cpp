@@ -293,10 +293,14 @@ HRESULT CDownload::PumpMessages()
 					(statdata.st_size == m_FileSize) &&
 					(_strnicmp(m_LocalFile, "patches\\", strlen("patches\\"))==0)) {
 #else
+			char normalizedLocal[256];
+			strlcpy(normalizedLocal, m_LocalFile, sizeof(normalizedLocal));
+			for (char* p = normalizedLocal; *p; ++p)
+				if (*p == '\\') *p = '/';
 			struct stat statdata;
-			if (	(stat(m_LocalFile, &statdata) == 0) &&
+			if (	(stat(normalizedLocal, &statdata) == 0) &&
 					(statdata.st_size == m_FileSize) &&
-					(strncasecmp(m_LocalFile, "patches\\", strlen("patches\\"))==0)) {
+					(strncasecmp(normalizedLocal, "patches/", strlen("patches/"))==0)) {
 #endif
 				// OK, no need to download this again....
 

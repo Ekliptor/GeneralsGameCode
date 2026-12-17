@@ -45,8 +45,9 @@ struct VertexAttributeDesc
 
 	enum Type : uint8_t
 	{
-		TYPE_FLOAT32           = 0,  // e.g. position, normal, uv
-		TYPE_UINT8_NORMALIZED  = 1,  // e.g. vertex color (ABGR little-endian)
+		TYPE_FLOAT32              = 0,  // e.g. position, normal, uv
+		TYPE_UINT8_NORMALIZED     = 1,  // e.g. vertex color (ABGR little-endian -> RGBA)
+		TYPE_UINT8_BGRA_NORMALIZED = 2, // D3DCOLOR 0xAARRGGBB (BGRA little-endian -> swizzled to RGBA)
 	};
 
 	Semantic       semantic = SEM_POSITION;
@@ -95,16 +96,32 @@ struct ShaderStateDesc
 		BLEND_INV_SRC_ALPHA       = 5,
 		BLEND_DST_COLOR           = 6,
 		BLEND_INV_DST_COLOR       = 7,
+		BLEND_DST_ALPHA           = 8,
+		BLEND_INV_DST_ALPHA       = 9,
+		BLEND_SRC_ALPHA_SAT       = 10,
+	};
+
+	enum BlendOp : uint8_t
+	{
+		BLEND_OP_ADD         = 0,
+		BLEND_OP_SUBTRACT    = 1,
+		BLEND_OP_REVSUBTRACT = 2,
+		BLEND_OP_MIN         = 3,
+		BLEND_OP_MAX         = 4,
 	};
 
 	DepthCmp     depthCmp         = DEPTH_LEQUAL;
 	bool         depthWrite       = true;
 	bool         colorWrite       = true;
+	bool         blendEnable      = true;  // false suppresses blending even when src/dst != ONE/ZERO (D3DRS_ALPHABLENDENABLE)
 	BlendFactor  srcBlend         = BLEND_ONE;
 	BlendFactor  dstBlend         = BLEND_ZERO;
+	BlendOp      blendOp          = BLEND_OP_ADD;
 	bool         cullEnable       = true;
+	bool         cullCCW          = false; // true when backface culling is inverted (e.g. reflections)
 	bool         alphaTest        = false;
 	bool         texturingEnable  = true;  // selector hint for the uber-shader table
+	bool         specularEnable   = true;  // D3DRS_SPECULARENABLE / ShaderClass::Get_Secondary_Gradient()
 	// Phase 5n — cutout threshold. Active when `alphaTest` is true: any
 	// fragment whose sampled alpha is < `alphaTestRef` is `discard`-ed.
 	// Default 0.5 matches the D3DCMPFUNC_GREATEREQUAL + D3DRS_ALPHAREF of

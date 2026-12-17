@@ -117,11 +117,11 @@ public:
 	virtual void notifyOfAudioCompletion(UnsignedInt audioCompleted, UnsignedInt flags) override;
 
 	// Sample pool limits (surfaced to SoundManager for culling heuristics).
-	virtual UnsignedInt getNum2DSamples() const override { return 32; }
-	virtual UnsignedInt getNum3DSamples() const override { return 32; }
-	virtual UnsignedInt getNumStreams() const override { return 4; }
-	virtual UnsignedInt getNumAvailable2DSamples() const override { return static_cast<UnsignedInt>(m_sourcePool.size()); }
-	virtual UnsignedInt getNumAvailable3DSamples() const override { return static_cast<UnsignedInt>(m_sourcePool.size()); }
+	virtual UnsignedInt getNum2DSamples() const override;
+	virtual UnsignedInt getNum3DSamples() const override;
+	virtual UnsignedInt getNumStreams() const override;
+	virtual UnsignedInt getNumAvailable2DSamples() const override { return static_cast<UnsignedInt>(m_pool2D.size()); }
+	virtual UnsignedInt getNumAvailable3DSamples() const override { return static_cast<UnsignedInt>(m_pool3D.size()); }
 
 	virtual Bool doesViolateLimit(AudioEventRTS* event) const override;
 	virtual Bool isPlayingLowerPriority(AudioEventRTS* event) const override;
@@ -131,8 +131,6 @@ public:
 	virtual void adjustVolumeOfPlayingAudio(AsciiString eventName, Real newVolume) override;
 	virtual void removePlayingAudio(AsciiString eventName) override;
 	virtual void removeAllDisabledAudio() override;
-
-	virtual Bool has3DSensitiveStreamsPlaying() const override;
 
 	// Video-audio interop. Returns OpenALAudioStream* usable by FFmpegVideoPlayer.
 	virtual void* getVideoAudioStreamHandle() override;
@@ -160,30 +158,45 @@ protected:
 
 	// -- Phase 2: game-audio playback -----------------------------------------
 
+	enum SourcePoolKind
+	{
+		POOL_2D = 0,
+		POOL_3D,
+		POOL_STREAM,
+	};
+
 	struct PlayingAudio
 	{
-		ALuint                            source       = 0;
-		ALuint                            buffer       = 0;    // owned by m_fileCache, do NOT alDelete here
+		ALuint                            source          = 0;
+		ALuint                            buffer          = 0;    // owned by m_fileCache, do NOT alDelete here
+		SourcePoolKind                    poolKind        = POOL_2D;
 		RefCountPtr<DynamicAudioEventRTS> event;
-		AudioType                         type         = AT_SoundEffect;
-		AudioAffect                       affect       = AudioAffect_Sound;
-		Bool                              paused       = FALSE;
-		Bool                              positional   = FALSE; // 3D world-anchored; update AL_POSITION every frame
-		Bool                              wantsPortion = FALSE; // event has attack/decay sounds; advance on STOP
-		Bool                              requestStop  = FALSE; // graceful stop requested; skip further loops and play decay
+		AudioType                         type            = AT_SoundEffect;
+		AudioAffect                       affect          = AudioAffect_Sound;
+		Bool                              paused          = FALSE;
+		Bool                              positional      = FALSE; // 3D world-anchored; update AL_POSITION every frame
+		Bool                              wantsPortion    = FALSE; // event has attack/decay sounds; advance on STOP
+		Bool                              requestStop     = FALSE; // graceful stop requested; skip further loops and play decay
+		Bool                              forcedSpeech    = FALSE; // friend_forcePlayAudioEventRTS briefing audio
+		Bool                              isFading        = FALSE; // currently fading out in m_fadingAudio
+		Int                               fadeFramesLeft  = 0;
+		Int                               fadeFramesTotal = 0;
+		Real                              fadeStartVolume = 0.0f;
+		UnsignedInt                       loopCompletions = 0;     // per-track completion count for hasMusicTrackCompleted()
 	};
 
 	// Called from update(); separate helpers mirror MilesAudioManager.
 	void processPlayingList();
+	void processFadingList();
 
-	// Find a free source (either from pool or by stealing the oldest one-shot);
-	// returns 0 if none can be freed.
-	ALuint acquireSource();
-	void   releaseSource(ALuint source);
+	// Find a free source from the designated pool, or evict a strictly lower-priority
+	// playing entry from that pool. Returns 0 if none can be freed.
+	ALuint acquireSource(SourcePoolKind kind, AudioPriority incomingPriority);
+	void   releaseSource(ALuint source, SourcePoolKind kind);
 
 	// Start playback for a freshly received AR_Play request. Shares ownership of
 	// the DynamicAudioEventRTS via RefCountPtr.
-	void playAudioEvent(RefCountPtr<DynamicAudioEventRTS> event);
+	void playAudioEvent(RefCountPtr<DynamicAudioEventRTS> event, Bool forcedSpeech = FALSE);
 
 	// AR_Stop / AR_Pause dispatch by handle.
 	void stopAudioByHandle(AudioHandle handle, Bool immediate);
@@ -191,7 +204,7 @@ protected:
 
 	// Walk all playing lists and stop/pause/resume entries whose affect
 	// intersects `which`.
-	void stopOrFadeByAffect(AudioAffect which);
+	void stopOrFadeByAffect(AudioAffect which, Bool fadeMusic = FALSE);
 	void pauseByAffect(AudioAffect which);
 	void resumeByAffect(AudioAffect which);
 
@@ -201,13 +214,18 @@ protected:
 	std::list<PlayingAudio*>::iterator finalizeEntry(std::list<PlayingAudio*>& list,
 	                                                  std::list<PlayingAudio*>::iterator it);
 
+	// Move an active entry into m_fadingAudio to ramp gain down to zero over
+	// m_fadeAudioFrames frames. Iterator-safe.
+	std::list<PlayingAudio*>::iterator beginFadeEntry(std::list<PlayingAudio*>& list,
+	                                                   std::list<PlayingAudio*>::iterator it);
+
 	// Push AL_GAIN / AL_PITCH on one playing entry from current category and
 	// event state. Called on setVolume and whenever a fresh source is spun up.
 	void applyVolume(PlayingAudio* pa);
 
 	// Three-tier volume math mirroring MilesAudioManager::getEffectiveVolume:
 	// event volume * event shift * category (system * script) volume.
-	Real effectiveVolume(const AudioEventRTS* event) const;
+	Real effectiveVolume(const AudioEventRTS* event, Bool forcedSpeech = FALSE) const;
 
 	// Map AudioType to the AudioAffect bit we're going to query for on/volume.
 	static AudioAffect affectFor(AudioType t);
@@ -222,13 +240,13 @@ protected:
 	AsciiString filenameForPortion(AudioEventRTS* event) const;
 
 	// Called when a positional / multi-portion / looping source hits AL_STOPPED.
-	// Either rewinds+replays the same buffer, swaps to the next portion's file,
+	// Either rewinds+replays the same buffer, swaps to the next portion/variant,
 	// or returns false to signal that the caller should finalize the entry.
 	Bool handleSourceStopped(PlayingAudio* pa);
 
-	// Remove the lowest-priority playing entry (used by SoundManager after
-	// isPlayingLowerPriority reports true). Mirrors Miles' same-named helper.
-	void killLowestPrioritySoundImmediately();
+	// Evict a strictly lower-priority playing entry in `kind`'s pool.
+	// Returns TRUE if a source was freed.
+	Bool killLowestPrioritySoundImmediately(SourcePoolKind kind, AudioPriority incomingPriority);
 
 	// Count active plays of `eventName` across all lists, including pending
 	// requests that haven't been processed yet. Used by doesViolateLimit /
@@ -252,25 +270,23 @@ protected:
 
 	OpenALAudioFileCache* m_fileCache;
 
-	// Pre-allocated AL sources; popped/pushed as one-shots play and complete.
-	std::vector<ALuint> m_sourcePool;
-
-	// Dedicated music source kept alive for the lifetime of the device so
-	// looping doesn't compete for the general pool.
-	ALuint m_musicSource;
+	// Dedicated per-category AL source pools so heavy 3D battles never starve
+	// 2D UI clicks, EVA speech, or crossfading music tracks.
+	std::vector<ALuint> m_pool2D;
+	std::vector<ALuint> m_pool3D;
+	std::vector<ALuint> m_poolStream;
+	UnsignedInt         m_num2DSamples   = 32;
+	UnsignedInt         m_num3DSamples   = 32;
+	UnsignedInt         m_numStreams     = 8;
 
 	// Active playback. Music has its own list so track-boundary logic in
 	// MusicManager can look up by AudioHandle without walking SFX.
 	std::list<PlayingAudio*> m_playingSounds;
 	std::list<PlayingAudio*> m_playingMusic;
 	std::list<PlayingAudio*> m_playingSpeech;
+	std::list<PlayingAudio*> m_fadingAudio;
 
 	AsciiString m_currentMusicTrackName;
-
-	// Bumped each time a non-looping music track reaches AL_STOPPED, keyed by
-	// event name. Scripted "MusicHasCompletedSomeAmount" conditions read this.
-	std::hash_map<AsciiString, UnsignedInt,
-	              rts::hash<AsciiString>, rts::equal_to<AsciiString> > m_musicCompletions;
 };
 
 // Headless variant: never opens an ALC device. Mirrors MilesAudioManagerDummy so

@@ -632,6 +632,10 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 	}
 
 	// restore the matrices
+#ifndef RTS_RENDERER_DX8
+	if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
+		b->Set_Source_Tag(IRenderBackend::kSrcUnknown);
+#endif
 	Renderer::Set_Transform(RenderTransform_View,view);
 }
 
@@ -1528,5 +1532,9 @@ void PointGroupClass::RenderVolumeParticle(RenderInfoClass &rinfo, unsigned int 
 
 
 	// restore the matrices
+#ifndef RTS_RENDERER_DX8
+	if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
+		b->Set_Source_Tag(IRenderBackend::kSrcUnknown);
+#endif
 	Renderer::Set_Transform(RenderTransform_View,view);
 }

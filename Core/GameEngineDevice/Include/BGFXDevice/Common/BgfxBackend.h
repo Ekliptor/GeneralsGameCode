@@ -23,6 +23,8 @@
 
 #include <bgfx/bgfx.h>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 class BgfxBackend final : public IRenderBackend
@@ -46,6 +48,7 @@ public:
 	void Set_Shader(const ShaderStateDesc& shader) override;
 	void Set_Material(const MaterialDesc& material) override;
 	void Set_Light(unsigned index, const LightDesc* light) override;
+	void Set_Scene_Ambient(const float rgb[3]) override;
 
 	uintptr_t Create_Texture_RGBA8(const void* pixels,
 	                               uint16_t width,
@@ -57,6 +60,7 @@ public:
 	void Set_Texture(unsigned stage, uintptr_t handle) override;
 	void Set_Sampler_State(unsigned stage, const SamplerStateDesc& sampler) override;
 	uint8_t Texture_Mip_Count(uintptr_t handle) override;
+	void Get_Texture_Size(uintptr_t handle, uint16_t& outW, uint16_t& outH) override;
 
 	void Set_Vertex_Buffer(const void* data,
 	                       unsigned vertexCount,
@@ -78,7 +82,7 @@ public:
 	void Set_Render_Target(uintptr_t handle) override;
 	uintptr_t Get_Render_Target_Texture(uintptr_t handle) override;
 	bool Capture_Render_Target(uintptr_t handle, void* pixels, uint32_t byteCapacity) override;
-	bool Request_Back_Buffer_Screenshot(const char* path) override;
+	bool Request_Back_Buffer_Screenshot(const char* path, int jpegQuality = 90) override;
 
 	const char* Backend_Name() const override { return "bgfx"; }
 
@@ -99,6 +103,17 @@ public:
 		m_terrainCloudParams[1] = yOffset;
 		m_terrainCloudParams[2] = stretch;
 		m_terrainCloudParams[3] = 0.0f;
+	}
+
+	void Set_Shroud_Params(uintptr_t texHandle,
+	                       float offsetX, float offsetY,
+	                       float invW, float invH) override
+	{
+		m_shroudTexHandle  = texHandle;
+		m_shroudParams[0]  = offsetX;
+		m_shroudParams[1]  = offsetY;
+		m_shroudParams[2]  = invW;
+		m_shroudParams[3]  = invH;
 	}
 
 	// Optional frame-end diagnostic callback registered by WW3D2 (MeshDirectRender)
@@ -177,7 +192,7 @@ private:
 	// (multi-lit only), both texture stages, and the state mask. Caller does
 	// setVertexBuffer + setIndexBuffer + submit afterwards. `attrMask` comes
 	// from the caller's currently-bound vertex layout.
-	bgfx::ProgramHandle ApplyDrawState(uint32_t attrMask);
+	bgfx::ProgramHandle ApplyDrawState(uint32_t attrMask, bool color0IsBGRA);
 
 	bool m_pipelineInit = false;
 
@@ -207,6 +222,12 @@ private:
 	bgfx::UniformHandle m_uSampler2      = BGFX_INVALID_HANDLE;  // Phase D6: stage-2 sampler (cloud)
 	bgfx::UniformHandle m_uSampler3      = BGFX_INVALID_HANDLE;  // Phase D6: stage-3 sampler (lightmap/noise)
 	bgfx::UniformHandle m_uCloudParams   = BGFX_INVALID_HANDLE;  // Phase D6: .xy=(xOff,yOff), .z=STRETCH_FACTOR
+	bgfx::UniformHandle m_uSamplerShroud = BGFX_INVALID_HANDLE;  // stage-4 sampler (world-space shroud)
+	bgfx::UniformHandle m_uShroudParams  = BGFX_INVALID_HANDLE;  // .xy=(offX,offY), .zw=(invW,invH)
+	bgfx::UniformHandle m_uColorFlags    = BGFX_INVALID_HANDLE;  // .x=noColor0, .y=swizzleBGRA
+	bgfx::UniformHandle m_uMatAmbient    = BGFX_INVALID_HANDLE;  // .rgb=matAmbient, .w=useSceneAmbientRGB
+	bgfx::UniformHandle m_uMatEmissive   = BGFX_INVALID_HANDLE;  // .rgb=matEmissive
+	bgfx::UniformHandle m_uSceneAmbient  = BGFX_INVALID_HANDLE;  // .rgb=sceneAmbient
 
 	// 2×2 white placeholder — bound by default and by Set_Texture until
 	// real TextureBaseClass ↔ bgfx integration lands in Phase 5i.
@@ -264,6 +285,11 @@ private:
 	// W3DShaderManager BGFX gate via Set_Terrain_Cloud_Params and pushed as
 	// u_cloudParams whenever m_progTerrain is the selected program.
 	float m_terrainCloudParams[4] = { 0.f, 0.f, 0.f, 0.f };
+	uintptr_t m_shroudTexHandle   = 0;
+	float m_shroudParams[4]       = { 0.f, 0.f, 0.f, 0.f };
+
+	bool  m_hasSceneAmbient       = false;
+	float m_sceneAmbient[3]       = { 0.f, 0.f, 0.f };
 
 	ShaderStateDesc m_shader;
 	MaterialDesc m_material;
@@ -285,6 +311,7 @@ private:
 	// Present-attribute mask derived from the last-bound layout. Used by the
 	// uber-shader selector alongside shader/material hints.
 	uint32_t m_vbAttrMask = 0;
+	bool     m_vbColor0IsBGRA = false;
 
 	// Phase 5i — texture management.
 	// Opaque handles returned by `Create_Texture_RGBA8` are pointers to
@@ -294,6 +321,8 @@ private:
 	// `m_stageTexture` holds the currently-bound handle per texture stage;
 	// 0 means "use the built-in placeholder".
 	std::vector<bgfx::TextureHandle*> m_ownedTextures;
+	std::unordered_set<uintptr_t>     m_liveTextures;
+	std::unordered_map<uintptr_t, std::pair<uint16_t, uint16_t>> m_textureSizes;
 
 	// Phase 5h.36 — mip-level count per owned texture. Populated by
 	// `Create_Texture_RGBA8` (0 mips → 1 level, mipmap=true → runtime-genned,
@@ -315,7 +344,7 @@ public:
 	void Set_Source_Tag(unsigned tag) override { m_phaseD13cSourceTag = tag; }
 	unsigned Get_Source_Tag() const override { return m_phaseD13cSourceTag; }
 private:
-	static constexpr unsigned kPhaseD13cSrcCount = 8; // matches IRenderBackend::DrawSourceTag enum
+	static constexpr unsigned kPhaseD13cSrcCount = 9; // matches IRenderBackend::DrawSourceTag enum (0..kSrcUI2D)
 	unsigned m_phaseD13cSourceTag = 0; // kSrcUnknown
 	unsigned m_phaseD13cSourceTris[kPhaseD13cSrcCount]  = {0};
 	unsigned m_phaseD13cSourceCalls[kPhaseD13cSrcCount] = {0};

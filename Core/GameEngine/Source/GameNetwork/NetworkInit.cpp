@@ -23,7 +23,7 @@
 #include <mutex>
 
 #ifdef _WIN32
-#include <winsock.h>
+#include <Utility/socket_compat.h>
 #else
 #include <csignal>
 #endif

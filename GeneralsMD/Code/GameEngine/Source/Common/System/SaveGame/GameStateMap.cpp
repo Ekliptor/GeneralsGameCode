@@ -558,7 +558,8 @@ void GameStateMap::clearScratchPadMaps()
 	for ( auto const& entry : std::filesystem::directory_iterator( saveDir, ec ) )
 	{
 		if ( ec ) break;
-		if ( !entry.is_regular_file() )
+		std::error_code entryEc;
+		if ( !entry.is_regular_file( entryEc ) || entryEc )
 			continue;
 		auto name = entry.path().filename().string();
 		const char* c = strrchr( name.c_str(), '.' );

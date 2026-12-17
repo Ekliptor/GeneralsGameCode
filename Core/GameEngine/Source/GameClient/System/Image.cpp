@@ -275,7 +275,10 @@ void ImageCollection::load( Int textureSize )
 			for (auto const& entry : std::filesystem::directory_iterator(dirPath, ec))
 			{
 				if (ec) break;
-				if (entry.is_regular_file() && entry.path().extension() == ".ini")
+				std::error_code entryEc;
+				if (!entry.is_regular_file(entryEc) || entryEc) continue;
+				const std::string ext = entry.path().extension().string();
+				if (stricmp(ext.c_str(), ".ini") == 0)
 				{
 					ini.loadDirectory(userDataPath, INI_LOAD_OVERWRITE, nullptr);
 					break;

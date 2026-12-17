@@ -23,9 +23,14 @@
 #include "Common/AudioSettings.h"
 #include "Common/GameAudio.h"
 #include "Common/GameDefines.h"
+#include "Common/MessageStream.h"
 #include "GameClient/Display.h"
+#include "GameClient/GameWindowManager.h"
+#include "GameClient/IMEManager.h"
 #include "GameClient/Keyboard.h"
 #include "GameClient/Mouse.h"
+#include "GameLogic/GameLogic.h"
+#include "GameNetwork/LANAPICallbacks.h"
 #include "Win32Device/GameClient/Win32Mouse.h"
 
 #if RTS_RENDERER_BGFX
@@ -53,6 +58,34 @@ extern Win32Mouse *TheWin32Mouse;
 
 SDLGameEngine::SDLGameEngine() = default;
 SDLGameEngine::~SDLGameEngine() = default;
+
+void SDLGameEngine::update()
+{
+	Win32GameEngine::update();
+
+#ifndef _WIN32
+	// Match Win32GameEngine::update()'s IsIconic sleep loop on macOS/Linux:
+	// pause single-player CPU/GPU burn while minimized, while continuing to
+	// pump LAN/Internet multiplayer sessions.
+	if (SDLDevice::TheSDLWindow && (SDL_GetWindowFlags(SDLDevice::TheSDLWindow) & SDL_WINDOW_MINIMIZED))
+	{
+		while (SDLDevice::TheSDLWindow && (SDL_GetWindowFlags(SDLDevice::TheSDLWindow) & SDL_WINDOW_MINIMIZED))
+		{
+			SDL_Delay(5);
+			serviceWindowsOS();
+
+			if (TheLAN != nullptr)
+			{
+				TheLAN->setIsActive(isActive());
+				TheLAN->update();
+			}
+
+			if (getQuitting() || (TheGameLogic && (TheGameLogic->isInInternetGame() || TheGameLogic->isInLanGame())))
+				break;
+		}
+	}
+#endif
+}
 
 void SDLGameEngine::setBusyState(Bool busyDisplay, Bool busySystem)
 {
@@ -88,6 +121,11 @@ namespace
 	// MouseEvent stays wedged in MBS_Down and the next single-click is eaten
 	// by the edge-triggered state machine.
 	Uint32 s_heldButtons = 0;
+
+	// Fractional mouse-wheel accumulator (in WHEEL_DELTA units, 120 = 1 notch).
+	// macOS trackpads emit dozens of tiny fractional scroll deltas per gesture;
+	// accumulating until a meaningful step prevents listboxes from hyper-scrolling.
+	float s_wheelAccum = 0.0f;
 
 	void getLogicalDisplaySize(UnsignedInt &outW, UnsignedInt &outH)
 	{
@@ -202,9 +240,20 @@ namespace
 			{
 				// WM_MOUSEWHEEL: HIWORD(wParam) = signed wheel delta (WHEEL_DELTA = 120),
 				// lParam = cursor position in game coordinates.
-				Sint32 delta = static_cast<Sint32>(std::lround(e.wheel.y * 120.0f));
-				if (delta == 0 && e.wheel.y != 0.0f)
-					delta = (e.wheel.y > 0.0f) ? 1 : -1;
+				float wy = e.wheel.y;
+				if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
+					wy = -wy;
+				if (wy == 0.0f)
+					return false;
+				// Reset accumulator on direction reversal so scrolling feels crisp.
+				if ((s_wheelAccum > 0.0f && wy < 0.0f) || (s_wheelAccum < 0.0f && wy > 0.0f))
+					s_wheelAccum = 0.0f;
+				s_wheelAccum += wy * 120.0f;
+				constexpr float kMinStep = 60.0f;
+				if (std::fabs(s_wheelAccum) < kMinStep)
+					return false;
+				Sint32 delta = static_cast<Sint32>(std::trunc(s_wheelAccum));
+				s_wheelAccum -= static_cast<float>(delta);
 				if (delta < -32768) delta = -32768;
 				else if (delta > 32767) delta = 32767;
 				msg = 0x020A; // WM_MOUSEWHEEL literal, matches Win32Mouse::translateEvent
@@ -221,6 +270,18 @@ namespace
 void SDLGameEngine::serviceWindowsOS()
 {
 	ensureMouseScaleCurrent();
+
+	// Keep SDL3 text-input state synchronized with IMEManager's attached text box.
+	// GadgetTextEntryInput receives all printable characters and Return via GWM_IME_CHAR.
+	if (SDLDevice::TheSDLWindow)
+	{
+		const bool wantTextInput = (TheIMEManager != nullptr && TheIMEManager->getWindow() != nullptr);
+		const bool activeTextInput = SDL_TextInputActive(SDLDevice::TheSDLWindow);
+		if (wantTextInput && !activeTextInput)
+			SDL_StartTextInput(SDLDevice::TheSDLWindow);
+		else if (!wantTextInput && activeTextInput)
+			SDL_StopTextInput(SDLDevice::TheSDLWindow);
+	}
 
 	// SDL3 does not coalesce SDL_EVENT_MOUSE_MOTION; high-Hz mice/trackpads can
 	// emit hundreds per second. Forwarding each one would flood Win32Mouse's
@@ -248,31 +309,52 @@ void SDLGameEngine::serviceWindowsOS()
 		switch (e.type)
 		{
 			case SDL_EVENT_QUIT:
-				setQuitting(TRUE);
+			case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+				if (!getQuitting())
+				{
+					if (TheMessageStream && TheMessageStream->isReadyForMessages())
+						TheMessageStream->appendMessage(GameMessage::MSG_META_DEMO_INSTANT_QUIT);
+					else
+						setQuitting(TRUE);
+				}
 				break;
 
 			case SDL_EVENT_WINDOW_FOCUS_GAINED:
 				setIsActive(TRUE);
+				if (TheKeyboard)
+					TheKeyboard->resetKeys();
 				if (TheAudio)
 					TheAudio->unmuteAudio(AudioManager::MuteAudioReason_WindowFocus);
 				if (TheMouse)
 				{
 					TheMouse->regainFocus();
 					TheMouse->refreshCursorCapture();
+#ifndef _WIN32
+					if (TheMouse->getMouseCursor() == Mouse::NONE)
+						SDL_HideCursor();
+					else
+						TheMouse->setCursor(TheMouse->getMouseCursor());
+#endif
 				}
 				break;
 
 			case SDL_EVENT_WINDOW_FOCUS_LOST:
 				setIsActive(FALSE);
+				s_wheelAccum = 0.0f;
 				if (TheKeyboard)
 					TheKeyboard->resetKeys();
 				if (TheMouse)
+				{
+					TheMouse->onCursorMovedOutside();
 					TheMouse->loseFocus();
+				}
 				if (TheAudio && (!TheAudio->getAudioSettings() || !TheAudio->getAudioSettings()->m_playAudioInBackground))
 					TheAudio->muteAudio(AudioManager::MuteAudioReason_WindowFocus);
 				break;
 
 			case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+				if (TheMouse)
+					TheMouse->onCursorMovedOutside();
 #ifndef _WIN32
 				if (!TheMouse || !TheMouse->isCursorCaptured())
 					SDL_ShowCursor();
@@ -280,9 +362,16 @@ void SDLGameEngine::serviceWindowsOS()
 				break;
 
 			case SDL_EVENT_WINDOW_MOUSE_ENTER:
+				if (TheMouse)
+					TheMouse->onCursorMovedInside();
 #ifndef _WIN32
 				if (TheMouse && isActive())
-					TheMouse->setCursor(TheMouse->getMouseCursor());
+				{
+					if (TheMouse->getMouseCursor() == Mouse::NONE)
+						SDL_HideCursor();
+					else
+						TheMouse->setCursor(TheMouse->getMouseCursor());
+				}
 #endif
 				break;
 
@@ -308,13 +397,50 @@ void SDLGameEngine::serviceWindowsOS()
 #endif
 				break;
 
+			case SDL_EVENT_TEXT_INPUT:
+				if (TheIMEManager && TheWindowManager)
+				{
+					if (GameWindow *imeWin = TheIMEManager->getWindow())
+					{
+						const char *p = e.text.text;
+						while (p && *p)
+						{
+							const Uint32 cp = SDL_StepUTF8(&p, nullptr);
+							if (cp == 0)
+								break;
+							if (cp <= 0xFFFFu)
+							{
+								TheWindowManager->winSendInputMsg(
+									imeWin, GWM_IME_CHAR,
+									static_cast<WindowMsgData>(static_cast<WideChar>(cp)), 0);
+							}
+						}
+					}
+				}
+				break;
+
 			case SDL_EVENT_KEY_DOWN:
 			case SDL_EVENT_KEY_UP:
 				if (TheSDLKeyboard)
 					TheSDLKeyboard->pushEvent(e);
+				// GadgetTextEntryInput submits on GWM_IME_CHAR(VK_RETURN = 0x0D).
+				// SDL_EVENT_TEXT_INPUT does not emit Return, so forward it here when an
+				// input gadget is attached to IMEManager.
+				if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+					(e.key.scancode == SDL_SCANCODE_RETURN || e.key.scancode == SDL_SCANCODE_KP_ENTER) &&
+					TheIMEManager && TheWindowManager)
+				{
+					if (GameWindow *imeWin = TheIMEManager->getWindow())
+					{
+						TheWindowManager->winSendInputMsg(
+							imeWin, GWM_IME_CHAR, static_cast<WindowMsgData>(0x0D), 0);
+					}
+				}
 				break;
 
 			case SDL_EVENT_MOUSE_MOTION:
+				if (!isActive())
+					break;
 				lastMotion = e;
 				haveMotion = true;
 				break;
@@ -323,6 +449,8 @@ void SDLGameEngine::serviceWindowsOS()
 			case SDL_EVENT_MOUSE_BUTTON_UP:
 			case SDL_EVENT_MOUSE_WHEEL:
 			{
+				if (!isActive() && e.type != SDL_EVENT_MOUSE_BUTTON_UP)
+					break;
 				flushPendingMotion();
 				if (!TheWin32Mouse)
 					break;
@@ -371,9 +499,7 @@ void SDLGameEngine::serviceWindowsOS()
 			{
 				if (stale & row.mask)
 				{
-					std::fprintf(stderr,
-						"[InputFix:syncUP] synthesizing UP for mask=0x%X (SDL dropped it across focus boundary)\n",
-						row.mask);
+					DEBUG_LOG(("SDLGameEngine: synthesizing mouse UP for mask=0x%X across focus boundary", row.mask));
 					TheWin32Mouse->addWin32Event(row.msg, 0, pos, ts);
 					s_heldButtons &= ~row.mask;
 				}

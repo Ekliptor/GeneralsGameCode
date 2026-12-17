@@ -1,14 +1,21 @@
-$input a_position, a_texcoord0
-$output v_texcoord0, v_fog
+$input a_position, a_color0, a_texcoord0
+$output v_color0, v_texcoord0, v_fog, v_shroudUV
 
 #include <bgfx_shader.sh>
 
-uniform vec4 u_fogRange;  // Phase 5o
+uniform vec4 u_fogRange;      // Phase 5o
+uniform vec4 u_colorFlags;    // .x = 1 if no vertex color, .y = 1 if BGRA (D3DCOLOR)
+uniform vec4 u_shroudParams;  // .xy = (offsetX, offsetY), .zw = (invW, invH)
 
 void main()
 {
 	gl_Position  = mul(u_modelViewProj, vec4(a_position, 1.0));
+	vec4 vcRaw   = mix(a_color0, vec4(1.0, 1.0, 1.0, 1.0), u_colorFlags.x);
+	v_color0     = mix(vcRaw, vcRaw.bgra, u_colorFlags.y);
 	v_texcoord0  = a_texcoord0;
+
+	vec4 worldPos = mul(u_model[0], vec4(a_position, 1.0));
+	v_shroudUV    = (worldPos.xy + u_shroudParams.xy) * u_shroudParams.zw;
 
 	vec4  vp    = mul(u_modelView, vec4(a_position, 1.0));
 	float d     = abs(vp.z);

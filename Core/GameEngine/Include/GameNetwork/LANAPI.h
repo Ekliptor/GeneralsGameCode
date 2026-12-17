@@ -44,18 +44,8 @@ static const Int g_lanHostNameLength = 1;
 static const Int g_lanGameNameLength = 16; // reduced length because of game option length
 static const Int g_lanGameNameReservedLength = 16; // save N wchars for ID info
 static const Int g_lanMaxChatLength = 100;
-#ifdef _WIN32
 static const Int m_lanMaxOptionsLength = MAX_LANAPI_PACKET_SIZE - ( 8 + (g_lanGameNameLength+1)*2 + 4 + (g_lanPlayerNameLength+1)*2
 																														+ (g_lanLoginNameLength+1) + (g_lanHostNameLength+1) );
-#else
-// Non-Windows: WideChar (wchar_t) is 4 bytes, so every WideChar[] field in
-// LANMessage is double-size. The dominant variant is GameInfo (gameName[17]
-// + inProgress + options[N+1] + isDirectConnect). Subtracting 140 leaves
-// slack for the enum + name[] + userName[] + hostName[] + gameName[] + two
-// Bool flags + a few bytes of headroom. MAX_LANAPI_PACKET_SIZE on non-Windows
-// is bumped in NetworkDefs.h to fit the widened struct.
-static const Int m_lanMaxOptionsLength = MAX_LANAPI_PACKET_SIZE - 140;
-#endif
 static const Int g_maxSerialLength = 23; // including the trailing '\0'
 
 struct LANMessage;
@@ -279,7 +269,74 @@ struct LANMessage
 };
 #pragma pack(pop)
 
-static_assert(sizeof(LANMessage) <= MAX_LANAPI_PACKET_SIZE, "LANMessage struct cannot be larger than the max packet size");
+#pragma pack(push, 1)
+struct LANMessageWire
+{
+	int32_t  messageType;
+	uint16_t name[g_lanPlayerNameLength+1];
+	char     userName[g_lanLoginNameLength+1];
+	char     hostName[g_lanHostNameLength+1];
+
+	union
+	{
+		struct { int32_t seconds; } StartTimer;
+		struct { uint16_t gameName[g_lanGameNameLength+1]; } GameToLeave;
+		struct {
+			uint16_t gameName[g_lanGameNameLength+1];
+			uint8_t  inProgress;
+			char     options[m_lanMaxOptionsLength+1];
+			uint8_t  isDirectConnect;
+		} GameInfo;
+		struct {
+			uint32_t ip;
+			uint16_t playerName[g_lanPlayerNameLength+1];
+		} PlayerInfo;
+		struct {
+			uint32_t gameIP;
+			uint32_t exeCRC;
+			uint32_t iniCRC;
+			char     serial[g_maxSerialLength];
+		} GameToJoin;
+		struct {
+			uint16_t gameName[g_lanGameNameLength+1];
+			uint32_t gameIP;
+			uint32_t playerIP;
+			int32_t  slotPosition;
+		} GameJoined;
+		struct {
+			uint16_t gameName[g_lanGameNameLength+1];
+			uint32_t gameIP;
+			uint32_t playerIP;
+			int32_t  reason;
+		} GameNotJoined;
+		struct {
+			uint16_t gameName[g_lanGameNameLength+1];
+			uint8_t  isAccepted;
+		} Accept;
+		struct {
+			uint16_t gameName[g_lanGameNameLength+1];
+			uint32_t mapCRC;
+			uint8_t  hasMap;
+		} MapStatus;
+		struct {
+			uint16_t gameName[g_lanGameNameLength+1];
+			int32_t  chatType;
+			uint16_t message[g_lanMaxChatLength+1];
+		} Chat;
+		struct {
+			char options[m_lanMaxOptionsLength+1];
+		} GameOptions;
+	};
+};
+#pragma pack(pop)
+
+static_assert(sizeof(LANMessageWire) <= MAX_LANAPI_PACKET_SIZE, "LANMessageWire struct cannot be larger than the max packet size");
+#ifdef _WIN32
+static_assert(sizeof(LANMessage) == sizeof(LANMessageWire), "LANMessage must match LANMessageWire on Windows");
+#endif
+
+void encodeLANMessageToWire(const LANMessage& src, LANMessageWire& dst);
+void decodeLANMessageFromWire(const LANMessageWire& src, LANMessage& dst);
 
 
 /**

@@ -1211,6 +1211,7 @@ target_link_libraries(corei_gameengine_public INTERFACE
     #core_wwvegas
     deps_icu
     $<$<STREQUAL:${RTS_RENDERER_LOWER},dx8>:d3d8lib>
+    $<$<BOOL:${WIN32}>:ws2_32>
     deps_dbghelp
     gamespy::gamespy
     stlport

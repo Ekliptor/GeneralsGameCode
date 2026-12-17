@@ -81,6 +81,13 @@ void W3DSmudgeManager::ReAcquireResources()
 {
 	ReleaseResources();
 
+#ifndef RTS_RENDERER_DX8
+	// Heat-haze smudges rely on DX8 backbuffer CopyRects / render-to-texture
+	// feedback; skip allocating a full-size Retina render target on BGFX.
+	m_hardwareSupportStatus = SMUDGE_SUPPORT_NO;
+	return;
+#endif
+
 	SurfaceClass *surface=DX8Wrapper::_Get_DX8_Back_Buffer();
 	SurfaceClass::SurfaceDescription surface_desc;
 
@@ -203,6 +210,10 @@ error:
 
 Bool W3DSmudgeManager::testHardwareSupport()
 {
+#ifndef RTS_RENDERER_DX8
+	m_hardwareSupportStatus = SMUDGE_SUPPORT_NO;
+	return FALSE;
+#endif
 	if (m_hardwareSupportStatus == SMUDGE_SUPPORT_UNKNOWN)
 	{
 		//we have not done the test yet.

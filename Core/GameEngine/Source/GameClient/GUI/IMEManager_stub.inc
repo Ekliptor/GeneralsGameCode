@@ -1,6 +1,7 @@
 // Non-Windows IME stub. CJK composition via platform IME is not implemented
-// on macOS/Linux in this build; the stub reports "not composing" and has no
-// candidates, so text entry falls through to the normal Unicode path.
+// on macOS/Linux in this build; SDLGameEngine watches getWindow() to drive
+// SDL_StartTextInput / SDL_StopTextInput and dispatches SDL_EVENT_TEXT_INPUT
+// and Return/KP_Enter as GWM_IME_CHAR to the attached GameWindow.
 
 class IMEManager : public IMEManagerInterface
 {

@@ -91,18 +91,21 @@ bool ClientInstance::initialize()
 		break;
 	}
 #else
-	// POSIX: use an advisory flock() lock file in TMPDIR / /tmp so the OS
-	// automatically releases the lock if the process crashes or exits.
-	const char *tmpDir = std::getenv("TMPDIR");
+	// POSIX: use an advisory flock() lock file scoped per user in XDG_RUNTIME_DIR / TMPDIR / /tmp
+	// so the OS automatically releases the lock on crash/exit and multi-user Linux hosts never collide.
+	const char *tmpDir = std::getenv("XDG_RUNTIME_DIR");
+	if (!tmpDir || !*tmpDir)
+		tmpDir = std::getenv("TMPDIR");
 	if (!tmpDir || !*tmpDir)
 		tmpDir = "/tmp";
 	std::string basePath(tmpDir);
 	if (!basePath.empty() && basePath.back() != '/')
 		basePath.push_back('/');
+	const std::string uidStr = std::to_string(static_cast<unsigned long>(::getuid()));
 
 	while (true)
 	{
-		std::string lockPath = basePath + "cnc-" + getFirstInstanceName();
+		std::string lockPath = basePath + "cnc-" + uidStr + "-" + getFirstInstanceName();
 		if (isMultiInstance() && s_instanceIndex > 0u)
 		{
 			lockPath.push_back('-');

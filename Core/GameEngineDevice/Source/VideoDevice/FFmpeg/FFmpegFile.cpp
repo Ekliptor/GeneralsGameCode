@@ -114,13 +114,26 @@ Bool FFmpegFile::open(File *file)
 	}
 
 	m_streams.resize(m_fmtCtx->nb_streams);
+	bool openedVideo = false;
+	bool openedAudio = false;
 	for (unsigned int stream_idx = 0; stream_idx < m_fmtCtx->nb_streams; stream_idx++) {
 		AVStream *av_stream = m_fmtCtx->streams[stream_idx];
+		const AVMediaType mtype = av_stream->codecpar->codec_type;
+		// Only decode the primary video stream and primary audio stream (matching
+		// Bink track 0). Skip subtitle/data/attachment streams and secondary audio
+		// tracks so multi-track .bik files never mix tracks or fail to open.
+		if (mtype == AVMEDIA_TYPE_VIDEO) {
+			if (openedVideo) continue;
+		} else if (mtype == AVMEDIA_TYPE_AUDIO) {
+			if (openedAudio) continue;
+		} else {
+			continue;
+		}
+
 		const AVCodec *input_codec = avcodec_find_decoder(av_stream->codecpar->codec_id);
 		if (input_codec == nullptr) {
 			DEBUG_LOG(("Codec not supported: '%s'", avcodec_get_name(av_stream->codecpar->codec_id)));
-			close();
-			return false;
+			continue;
 		}
 
 		AVCodecContext *codec_ctx = avcodec_alloc_context3(input_codec);
@@ -161,6 +174,16 @@ Bool FFmpegFile::open(File *file)
 			close();
 			return false;
 		}
+		if (mtype == AVMEDIA_TYPE_VIDEO)
+			openedVideo = true;
+		else if (mtype == AVMEDIA_TYPE_AUDIO)
+			openedAudio = true;
+	}
+
+	if (!openedVideo && !openedAudio) {
+		DEBUG_LOG(("FFmpegFile::open: no supported audio or video stream found"));
+		close();
+		return false;
 	}
 
 	m_packet = av_packet_alloc();
@@ -206,6 +229,9 @@ int64_t FFmpegFile::seekPacket(void *opaque, int64_t offset, int whence)
 		case SEEK_CUR: mode = File::CURRENT; break;
 		case SEEK_END: mode = File::END;     break;
 		default: return -1;
+	}
+	if (offset < INT_MIN || offset > INT_MAX) {
+		return -1;
 	}
 	const Int newPos = file->seek(static_cast<Int>(offset), mode);
 	return (newPos < 0) ? -1 : static_cast<int64_t>(newPos);
@@ -312,6 +338,10 @@ Bool FFmpegFile::decodePacket()
 
 	auto &stream = m_streams[stream_idx];
 	AVCodecContext *codec_ctx = stream.codec_ctx;
+	if (codec_ctx == nullptr) {
+		av_packet_unref(m_packet);
+		return true;
+	}
 	result = avcodec_send_packet(codec_ctx, m_packet);
 	if (result == AVERROR(EAGAIN)) {
 		// Decoder output queue is full — drain frames first, then retry sending.
@@ -332,10 +362,29 @@ Bool FFmpegFile::decodePacket()
 	return true;
 }
 
-void FFmpegFile::seekFrame(int frame_idx)
+static double getStreamFps(const AVStream *av_stream)
+{
+	if (av_stream == nullptr)
+		return 0.0;
+	if (av_stream->avg_frame_rate.num > 0 && av_stream->avg_frame_rate.den > 0)
+	{
+		const double fps = av_q2d(av_stream->avg_frame_rate);
+		if (fps > 0.0)
+			return fps;
+	}
+	if (av_stream->r_frame_rate.num > 0 && av_stream->r_frame_rate.den > 0)
+	{
+		const double fps = av_q2d(av_stream->r_frame_rate);
+		if (fps > 0.0)
+			return fps;
+	}
+	return 0.0;
+}
+
+Bool FFmpegFile::seekFrame(int frame_idx)
 {
 	if (m_fmtCtx == nullptr) {
-		return;
+		return false;
 	}
 	if (frame_idx < 0) {
 		frame_idx = 0;
@@ -347,7 +396,7 @@ void FFmpegFile::seekFrame(int frame_idx)
 	int flags = AVSEEK_FLAG_BACKWARD;
 	if (vid != nullptr && vid->stream_idx >= 0 && static_cast<unsigned>(vid->stream_idx) < m_fmtCtx->nb_streams) {
 		AVStream *av_stream = m_fmtCtx->streams[vid->stream_idx];
-		const double fps = av_q2d(av_stream->avg_frame_rate);
+		const double fps = getStreamFps(av_stream);
 		const double tb  = av_q2d(av_stream->time_base);
 		seekStreamIdx = vid->stream_idx;
 		if (frame_idx > 0 && fps > 0.0 && tb > 0.0) {
@@ -364,7 +413,7 @@ void FFmpegFile::seekFrame(int frame_idx)
 			char error_buffer[1024];
 			av_strerror(result, error_buffer, sizeof(error_buffer));
 			DEBUG_LOG(("Failed 'av_seek_frame': %s", error_buffer));
-			return;
+			return false;
 		}
 	}
 
@@ -373,8 +422,9 @@ void FFmpegFile::seekFrame(int frame_idx)
 			avcodec_flush_buffers(stream.codec_ctx);
 		}
 	}
-	m_currentVideoFrame = frame_idx - 1;
+	m_currentVideoFrame = (frame_idx == 0) ? -1 : (frame_idx - 1);
 	m_flushedEOF = false;
+	return true;
 }
 
 Bool FFmpegFile::hasAudio() const
@@ -478,7 +528,7 @@ Int FFmpegFile::getNumFrames() const
 	if (av_stream->nb_frames > 0) {
 		return static_cast<Int>(av_stream->nb_frames);
 	}
-	const double fps = av_q2d(av_stream->avg_frame_rate);
+	const double fps = getStreamFps(av_stream);
 	if (fps <= 0.0) {
 		return 0;
 	}
@@ -505,13 +555,18 @@ Int FFmpegFile::getPixelFormat() const
 	return stream->codec_ctx->pix_fmt;
 }
 
-UnsignedInt FFmpegFile::getFrameTime() const
+double FFmpegFile::getFrameTimeMs() const
 {
 	const FFmpegStream *stream = findMatch(AVMEDIA_TYPE_VIDEO);
 	if (m_fmtCtx == nullptr || stream == nullptr || m_fmtCtx->streams[stream->stream_idx] == nullptr)
-		return 0u;
-	const double fps = av_q2d(m_fmtCtx->streams[stream->stream_idx]->avg_frame_rate);
+		return 0.0;
+	const double fps = getStreamFps(m_fmtCtx->streams[stream->stream_idx]);
 	if (fps <= 0.0)
-		return 33u; // ~30 fps fallback
-	return static_cast<UnsignedInt>(1000.0 / fps);
+		return 1000.0 / 30.0; // ~30 fps fallback
+	return 1000.0 / fps;
+}
+
+UnsignedInt FFmpegFile::getFrameTime() const
+{
+	return static_cast<UnsignedInt>(getFrameTimeMs());
 }

@@ -34,7 +34,6 @@
 
 
 #include "agg_def.h"
-#ifdef RTS_RENDERER_DX8
 #include "htree.h"
 #include "w3derr.h"
 #include "WWLib/chunkio.h"
@@ -43,8 +42,12 @@
 #include "matinfo.h"
 #include "texture.h"
 #include "WWLib/wwstring.h"
-
-#include <windows.h>
+#include "WWLib/win.h"
+#include <Utility/string_compat.h>
+#include <cstring>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 
 ///////////////////////////////////////////////////////////////////////////////////
@@ -253,7 +256,7 @@ AggregateDefClass::Find_Subobject
 				if (ptemp_obj == nullptr)
 					continue;
 
-				if (::lstrcmpi (ptemp_obj->Get_Name (), mesh_path[index]) == 0) {
+				if (stricmp (ptemp_obj->Get_Name (), mesh_path[index]) == 0) {
 					sub_obj = ptemp_obj;
 				} else {
 					REF_PTR_RELEASE (ptemp_obj);
@@ -344,19 +347,29 @@ AggregateDefClass::Load_Assets (const char *passet_name)
 	if (passet_name != nullptr) {
 
 		// Determine what the current working directory is
-		char path[MAX_PATH];
+		char path[MAX_PATH] = {};
+#ifdef _WIN32
 		::GetCurrentDirectory (sizeof (path), path);
+#else
+		if (::getcwd (path, sizeof (path)) == nullptr) {
+			return false;
+		}
+#endif
 
 		if (!ensureTrailingSeparatorInPath (path, ARRAY_SIZE (path)).ok) {
 			return false;
 		}
 
 		// Assume the filename is simply the "asset name" + the w3d extension
-		::lstrcat (path, passet_name);
-		::lstrcat (path, ".w3d");
+		strlcat (path, passet_name, sizeof (path));
+		strlcat (path, ".w3d", sizeof (path));
 
 		// If the file exists, then load it into the asset manager.
+#ifdef _WIN32
 		if (::GetFileAttributes (path) != 0xFFFFFFFF) {
+#else
+		if (::access (path, F_OK) == 0) {
+#endif
 			retval = WW3DAssetManager::Get_Instance()->Load_3D_Assets (path);
 		}
 	}
@@ -381,7 +394,7 @@ AggregateDefClass::Initialize (RenderObjClass &base_model)
 	orig_model_name = (orig_model_name == nullptr) ? base_model.Get_Name () : orig_model_name;
 
 	// Record information about this base model
-	::lstrcpy (m_Info.BaseModelName, orig_model_name);
+	strlcpy (m_Info.BaseModelName, orig_model_name, sizeof (m_Info.BaseModelName));
 	m_Info.SubobjectCount = 0;
 	m_MiscInfo.OriginalClassID = base_model.Class_ID ();
 	m_MiscInfo.Flags = 0;
@@ -460,8 +473,8 @@ AggregateDefClass::Build_Subobject_List
 					 (Is_Object_In_List (prototype_name, orig_node_list) == false)) {
 
 					// Add this subobject to our list
-					::lstrcpy (subobj_info.SubobjectName, prototype_name);
-					::lstrcpy (subobj_info.BoneName, pbone_name);
+					strlcpy (subobj_info.SubobjectName, prototype_name, sizeof (subobj_info.SubobjectName));
+					strlcpy (subobj_info.BoneName, pbone_name, sizeof (subobj_info.BoneName));
 					Add_Subobject (subobj_info);
 					m_Info.SubobjectCount ++;
 
@@ -510,7 +523,7 @@ AggregateDefClass::Is_Object_In_List
 
 		// Is this the render object we were looking for?
 		if (prender_obj != nullptr &&
-		    ::lstrcmpi (prender_obj->Get_Name (), passet_name) == 0) {
+		    stricmp (prender_obj->Get_Name (), passet_name) == 0) {
 			retval = true;
 		}
 	}
@@ -663,8 +676,8 @@ AggregateDefClass::Add_Subobject (const W3dAggregateSubobjectStruct &subobj_info
 {
 	// Create a new structure and copy the contents of the src
 	W3dAggregateSubobjectStruct *pnew_entry = W3DNEW W3dAggregateSubobjectStruct;
-	::lstrcpy (pnew_entry->SubobjectName, subobj_info.SubobjectName);
-	::lstrcpy (pnew_entry->BoneName, subobj_info.BoneName);
+	strlcpy (pnew_entry->SubobjectName, subobj_info.SubobjectName, sizeof (pnew_entry->SubobjectName));
+	strlcpy (pnew_entry->BoneName, subobj_info.BoneName, sizeof (pnew_entry->BoneName));
 
 	// Add this new entry to the list
 	m_SubobjectList.Add (pnew_entry);
@@ -741,7 +754,7 @@ AggregateDefClass::Save_Header (ChunkSaveClass &chunk_save)
 		// Fill the header structure
 		W3dAggregateHeaderStruct header = { 0 };
 		header.Version = W3D_CURRENT_AGGREGATE_VERSION;
-		::lstrcpyn (header.Name, m_pName, sizeof (header.Name));
+		strlcpy (header.Name, m_pName, sizeof (header.Name));
 		header.Name[sizeof (header.Name) - 1] = 0;
 
 		// Write the header out to the chunk
@@ -881,5 +894,4 @@ AggregateLoaderClass::Load_W3D (ChunkLoadClass &chunk_load)
     // Return a pointer to the prototype
 	 return pprototype;
 }
-#endif // RTS_RENDERER_DX8
 

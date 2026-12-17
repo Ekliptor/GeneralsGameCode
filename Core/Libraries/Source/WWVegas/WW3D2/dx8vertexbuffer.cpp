@@ -535,13 +535,11 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 	(void)usage;
 	// bgfx mode: no GPU VB created here — CPU shadow holds everything.
 	VertexBuffer = nullptr;
-#endif
-
 	// Phase 5h.18 — allocate CPU shadow once the size is known. Sized by the
 	// final FVF size; the VB's VertexCount is already locked in by the base
-	// class ctor. In DX8 mode this is never read (real GPU Lock returns
-	// actual memory); in bgfx mode it backs every Lock/Draw path.
+	// class ctor. Only allocated on non-DX8 builds so DX8 pays zero extra RAM.
 	m_cpuShadow = new unsigned char[FVF_Info().Get_FVF_Size() * VertexCount];
+#endif
 
 	/* Old Code
 	DX8CALL(CreateVertexBuffer(

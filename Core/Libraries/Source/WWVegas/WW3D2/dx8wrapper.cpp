@@ -4490,6 +4490,183 @@ namespace
 	ShaderStateDesc::DepthCmp    TranslateShaderDepthCmp(ShaderClass::DepthCompareType);
 	ShaderStateDesc::BlendFactor TranslateShaderSrcBlend(ShaderClass::SrcBlendFuncType);
 	ShaderStateDesc::BlendFactor TranslateShaderDstBlend(ShaderClass::DstBlendFuncType);
+
+	// Direct D3DRS_* override table for callers that bypass ShaderClass via
+	// DX8Wrapper::Set_DX8_Render_State / Renderer::Set_Blend_Factors / etc.
+	enum BgfxRsOverrideBit : uint32_t
+	{
+		kRsOvSrcBlend       = 1u << 0,
+		kRsOvDstBlend       = 1u << 1,
+		kRsOvBlendOp        = 1u << 2,
+		kRsOvBlendEnable    = 1u << 3,
+		kRsOvAlphaTest      = 1u << 4,
+		kRsOvAlphaRef       = 1u << 5,
+		kRsOvDepthWrite     = 1u << 6,
+		kRsOvDepthCmp       = 1u << 7,
+		kRsOvCull           = 1u << 8,
+		kRsOvSpecularEnable = 1u << 9,
+		kRsOvColorWrite     = 1u << 10,
+	};
+	struct BgfxRsOverrides
+	{
+		uint32_t                     mask           = 0;
+		ShaderStateDesc::BlendFactor srcBlend       = ShaderStateDesc::BLEND_ONE;
+		ShaderStateDesc::BlendFactor dstBlend       = ShaderStateDesc::BLEND_ZERO;
+		ShaderStateDesc::BlendOp     blendOp        = ShaderStateDesc::BLEND_OP_ADD;
+		bool                         blendEnable    = false;
+		bool                         alphaTest      = false;
+		float                        alphaRef       = 0x60 / 255.0f;
+		bool                         depthWrite     = true;
+		ShaderStateDesc::DepthCmp    depthCmp       = ShaderStateDesc::DEPTH_LEQUAL;
+		bool                         cullEnable     = true;
+		bool                         cullCCW        = false;
+		bool                         specularEnable = false;
+		bool                         colorWrite     = true;
+	};
+	BgfxRsOverrides s_bgfxRsOverrides;
+
+	ShaderStateDesc::BlendFactor TranslateD3DBlend(unsigned v)
+	{
+		switch (v)
+		{
+		case D3DBLEND_ZERO:         return ShaderStateDesc::BLEND_ZERO;
+		case D3DBLEND_ONE:          return ShaderStateDesc::BLEND_ONE;
+		case D3DBLEND_SRCCOLOR:     return ShaderStateDesc::BLEND_SRC_COLOR;
+		case D3DBLEND_INVSRCCOLOR:  return ShaderStateDesc::BLEND_INV_SRC_COLOR;
+		case D3DBLEND_SRCALPHA:     return ShaderStateDesc::BLEND_SRC_ALPHA;
+		case D3DBLEND_INVSRCALPHA:  return ShaderStateDesc::BLEND_INV_SRC_ALPHA;
+		case D3DBLEND_DESTALPHA:    return ShaderStateDesc::BLEND_DST_ALPHA;
+		case D3DBLEND_INVDESTALPHA: return ShaderStateDesc::BLEND_INV_DST_ALPHA;
+		case D3DBLEND_DESTCOLOR:    return ShaderStateDesc::BLEND_DST_COLOR;
+		case D3DBLEND_INVDESTCOLOR: return ShaderStateDesc::BLEND_INV_DST_COLOR;
+		case D3DBLEND_SRCALPHASAT:  return ShaderStateDesc::BLEND_SRC_ALPHA_SAT;
+		default:                    return ShaderStateDesc::BLEND_ONE;
+		}
+	}
+
+	ShaderStateDesc::BlendOp TranslateD3DBlendOp(unsigned v)
+	{
+		switch (v)
+		{
+		case D3DBLENDOP_SUBTRACT:    return ShaderStateDesc::BLEND_OP_SUBTRACT;
+		case D3DBLENDOP_REVSUBTRACT: return ShaderStateDesc::BLEND_OP_REVSUBTRACT;
+		case D3DBLENDOP_MIN:         return ShaderStateDesc::BLEND_OP_MIN;
+		case D3DBLENDOP_MAX:         return ShaderStateDesc::BLEND_OP_MAX;
+		case D3DBLENDOP_ADD:
+		default:                     return ShaderStateDesc::BLEND_OP_ADD;
+		}
+	}
+
+	ShaderStateDesc::DepthCmp TranslateD3DCmpFunc(unsigned v)
+	{
+		switch (v)
+		{
+		case D3DCMP_NEVER:        return ShaderStateDesc::DEPTH_NEVER;
+		case D3DCMP_LESS:         return ShaderStateDesc::DEPTH_LESS;
+		case D3DCMP_EQUAL:        return ShaderStateDesc::DEPTH_EQUAL;
+		case D3DCMP_LESSEQUAL:    return ShaderStateDesc::DEPTH_LEQUAL;
+		case D3DCMP_GREATER:      return ShaderStateDesc::DEPTH_GREATER;
+		case D3DCMP_NOTEQUAL:     return ShaderStateDesc::DEPTH_NOTEQUAL;
+		case D3DCMP_GREATEREQUAL: return ShaderStateDesc::DEPTH_GEQUAL;
+		case D3DCMP_ALWAYS:       return ShaderStateDesc::DEPTH_ALWAYS;
+		default:                  return ShaderStateDesc::DEPTH_LEQUAL;
+		}
+	}
+}
+
+void DX8Wrapper::On_Bgfx_Render_State_Changed(D3DRENDERSTATETYPE state, unsigned value)
+{
+	switch (state)
+	{
+	case D3DRS_AMBIENT:
+	{
+		const float rgb[3] = {
+			static_cast<float>((value >> 16) & 0xFFu) / 255.0f,
+			static_cast<float>((value >>  8) & 0xFFu) / 255.0f,
+			static_cast<float>( value        & 0xFFu) / 255.0f,
+		};
+		if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
+			b->Set_Scene_Ambient(rgb);
+		return;
+	}
+	case D3DRS_SRCBLEND:
+		s_bgfxRsOverrides.srcBlend = TranslateD3DBlend(value);
+		s_bgfxRsOverrides.mask |= kRsOvSrcBlend;
+		break;
+	case D3DRS_DESTBLEND:
+		s_bgfxRsOverrides.dstBlend = TranslateD3DBlend(value);
+		s_bgfxRsOverrides.mask |= kRsOvDstBlend;
+		break;
+	case D3DRS_BLENDOP:
+		s_bgfxRsOverrides.blendOp = TranslateD3DBlendOp(value);
+		s_bgfxRsOverrides.mask |= kRsOvBlendOp;
+		break;
+	case D3DRS_ALPHABLENDENABLE:
+		s_bgfxRsOverrides.blendEnable = (value != 0);
+		s_bgfxRsOverrides.mask |= kRsOvBlendEnable;
+		break;
+	case D3DRS_ALPHATESTENABLE:
+		s_bgfxRsOverrides.alphaTest = (value != 0);
+		s_bgfxRsOverrides.mask |= kRsOvAlphaTest;
+		break;
+	case D3DRS_ALPHAREF:
+		s_bgfxRsOverrides.alphaRef = static_cast<float>(value & 0xFFu) / 255.0f;
+		s_bgfxRsOverrides.mask |= kRsOvAlphaRef;
+		break;
+	case D3DRS_ZWRITEENABLE:
+		s_bgfxRsOverrides.depthWrite = (value != 0);
+		s_bgfxRsOverrides.mask |= kRsOvDepthWrite;
+		break;
+	case D3DRS_ZFUNC:
+		s_bgfxRsOverrides.depthCmp = TranslateD3DCmpFunc(value);
+		s_bgfxRsOverrides.mask |= kRsOvDepthCmp;
+		break;
+	case D3DRS_CULLMODE:
+		s_bgfxRsOverrides.cullEnable = (value != D3DCULL_NONE);
+		s_bgfxRsOverrides.cullCCW    = (value == D3DCULL_CCW);
+		s_bgfxRsOverrides.mask |= kRsOvCull;
+		break;
+	case D3DRS_SPECULARENABLE:
+		s_bgfxRsOverrides.specularEnable = (value != 0);
+		s_bgfxRsOverrides.mask |= kRsOvSpecularEnable;
+		break;
+	case D3DRS_COLORWRITEENABLE:
+		s_bgfxRsOverrides.colorWrite = (value != 0);
+		s_bgfxRsOverrides.mask |= kRsOvColorWrite;
+		break;
+	default:
+		return;
+	}
+	ShaderClass::Invalidate();
+	render_state_changed |= SHADER_CHANGED;
+}
+
+void DX8Wrapper::Clear_Bgfx_Render_State_Overrides()
+{
+	if (s_bgfxRsOverrides.mask == 0)
+		return;
+	const uint32_t m = s_bgfxRsOverrides.mask;
+	s_bgfxRsOverrides.mask = 0;
+	if (m & kRsOvSrcBlend)       RenderStates[D3DRS_SRCBLEND]         = 0xFFFFFFFFu;
+	if (m & kRsOvDstBlend)       RenderStates[D3DRS_DESTBLEND]        = 0xFFFFFFFFu;
+	if (m & kRsOvBlendOp)        RenderStates[D3DRS_BLENDOP]          = 0xFFFFFFFFu;
+	if (m & kRsOvBlendEnable)    RenderStates[D3DRS_ALPHABLENDENABLE] = 0xFFFFFFFFu;
+	if (m & kRsOvAlphaTest)      RenderStates[D3DRS_ALPHATESTENABLE]  = 0xFFFFFFFFu;
+	if (m & kRsOvAlphaRef)       RenderStates[D3DRS_ALPHAREF]         = 0xFFFFFFFFu;
+	if (m & kRsOvDepthWrite)     RenderStates[D3DRS_ZWRITEENABLE]     = 0xFFFFFFFFu;
+	if (m & kRsOvDepthCmp)       RenderStates[D3DRS_ZFUNC]            = 0xFFFFFFFFu;
+	if (m & kRsOvCull)           RenderStates[D3DRS_CULLMODE]         = 0xFFFFFFFFu;
+	if (m & kRsOvSpecularEnable) RenderStates[D3DRS_SPECULARENABLE]   = 0xFFFFFFFFu;
+	if (m & kRsOvColorWrite)     RenderStates[D3DRS_COLORWRITEENABLE] = 0xFFFFFFFFu;
+}
+
+void DX8Wrapper::Set_Bgfx_Ambient(const Vector3& color)
+{
+	if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
+	{
+		const float rgb[3] = { color.X, color.Y, color.Z };
+		b->Set_Scene_Ambient(rgb);
+	}
 }
 
 void Log_DX8_ErrorCode(unsigned) {}
@@ -4761,24 +4938,68 @@ void DX8Wrapper::Apply_Render_State_Changes()
 	{
 		const ShaderClass& s = render_state.shader;
 		ShaderStateDesc desc;
-		desc.depthCmp       = TranslateShaderDepthCmp(s.Get_Depth_Compare());
-		desc.depthWrite     = (s.Get_Depth_Mask() != ShaderClass::DEPTH_WRITE_DISABLE);
-		desc.colorWrite     = (s.Get_Color_Mask() != ShaderClass::COLOR_WRITE_DISABLE);
-		desc.cullEnable     = (s.Get_Cull_Mode() != ShaderClass::CULL_MODE_DISABLE);
-		desc.alphaTest      = (s.Get_Alpha_Test() != ShaderClass::ALPHATEST_DISABLE);
+		desc.depthCmp        = TranslateShaderDepthCmp(s.Get_Depth_Compare());
+		desc.depthWrite      = (s.Get_Depth_Mask() != ShaderClass::DEPTH_WRITE_DISABLE);
+		desc.colorWrite      = (s.Get_Color_Mask() != ShaderClass::COLOR_WRITE_DISABLE);
+		desc.cullEnable      = (s.Get_Cull_Mode() != ShaderClass::CULL_MODE_DISABLE);
+		desc.cullCCW         = ShaderClass::Is_Backface_Culling_Inverted();
+		desc.alphaTest       = (s.Get_Alpha_Test() != ShaderClass::ALPHATEST_DISABLE);
+		desc.alphaTestRef    = 0x60 / 255.0f;
 		desc.texturingEnable = (s.Get_Texturing() != ShaderClass::TEXTURING_DISABLE);
-		desc.srcBlend       = TranslateShaderSrcBlend(s.Get_Src_Blend_Func());
-		desc.dstBlend       = TranslateShaderDstBlend(s.Get_Dst_Blend_Func());
-		// Phase 5o — forward both per-shader FogFunc and scene-global fog state
-		// (set via DX8Wrapper::Set_Fog) so fog range/color actually reach bgfx.
-		// Use cached FogStart/FogEnd rather than RenderStates[D3DRS_FOGSTART/END],
-		// which Invalidate_Cached_Render_States() fills with 0xFFFFFFFF (NaN).
-		desc.fogEnable      = FogEnable && (s.Get_Fog_Func() != ShaderClass::FOG_DISABLE);
+		desc.specularEnable  = (s.Get_Secondary_Gradient() != ShaderClass::SECONDARY_GRADIENT_DISABLE);
+		desc.srcBlend        = TranslateShaderSrcBlend(s.Get_Src_Blend_Func());
+		desc.dstBlend        = TranslateShaderDstBlend(s.Get_Dst_Blend_Func());
+		desc.blendEnable     = !(desc.srcBlend == ShaderStateDesc::BLEND_ONE &&
+		                         desc.dstBlend == ShaderStateDesc::BLEND_ZERO);
+
+		// Forward both per-shader FogFunc (including FOG_SCALE_FRAGMENT black fog
+		// and FOG_WHITE white fog) and scene-global fog state.
+		const ShaderClass::FogFuncType fogFunc = s.Get_Fog_Func();
+		desc.fogEnable      = FogEnable && (fogFunc != ShaderClass::FOG_DISABLE);
 		desc.fogStart       = std::isfinite(FogStart) ? FogStart : 0.0f;
 		desc.fogEnd         = std::isfinite(FogEnd)   ? FogEnd   : 1000.0f;
-		desc.fogColor[0]    = static_cast<float>((FogColor >> 16) & 0xFFu) / 255.0f;
-		desc.fogColor[1]    = static_cast<float>((FogColor >>  8) & 0xFFu) / 255.0f;
-		desc.fogColor[2]    = static_cast<float>( FogColor        & 0xFFu) / 255.0f;
+		if (fogFunc == ShaderClass::FOG_SCALE_FRAGMENT)
+		{
+			desc.fogColor[0] = desc.fogColor[1] = desc.fogColor[2] = 0.0f;
+		}
+		else if (fogFunc == ShaderClass::FOG_WHITE)
+		{
+			desc.fogColor[0] = desc.fogColor[1] = desc.fogColor[2] = 1.0f;
+		}
+		else
+		{
+			desc.fogColor[0] = static_cast<float>((FogColor >> 16) & 0xFFu) / 255.0f;
+			desc.fogColor[1] = static_cast<float>((FogColor >>  8) & 0xFFu) / 255.0f;
+			desc.fogColor[2] = static_cast<float>( FogColor        & 0xFFu) / 255.0f;
+		}
+
+		// Overlay any explicit D3DRS_* overrides applied since the last Set_Shader.
+		const uint32_t ov = s_bgfxRsOverrides.mask;
+		if (ov != 0)
+		{
+			if (ov & kRsOvSrcBlend)       desc.srcBlend       = s_bgfxRsOverrides.srcBlend;
+			if (ov & kRsOvDstBlend)       desc.dstBlend       = s_bgfxRsOverrides.dstBlend;
+			if (ov & kRsOvBlendOp)        desc.blendOp        = s_bgfxRsOverrides.blendOp;
+			if (ov & kRsOvBlendEnable)    desc.blendEnable    = s_bgfxRsOverrides.blendEnable;
+			else if (ov & (kRsOvSrcBlend | kRsOvDstBlend))
+				desc.blendEnable = !(desc.srcBlend == ShaderStateDesc::BLEND_ONE &&
+				                     desc.dstBlend == ShaderStateDesc::BLEND_ZERO);
+			if (ov & kRsOvAlphaTest)      desc.alphaTest      = s_bgfxRsOverrides.alphaTest;
+			if (ov & kRsOvAlphaRef)       desc.alphaTestRef   = s_bgfxRsOverrides.alphaRef;
+			if (ov & kRsOvDepthWrite)     desc.depthWrite     = s_bgfxRsOverrides.depthWrite;
+			if (ov & kRsOvDepthCmp)       desc.depthCmp       = s_bgfxRsOverrides.depthCmp;
+			if (ov & kRsOvCull) {
+				desc.cullEnable = s_bgfxRsOverrides.cullEnable;
+				desc.cullCCW    = s_bgfxRsOverrides.cullCCW;
+			}
+			if (ov & kRsOvSpecularEnable) desc.specularEnable = s_bgfxRsOverrides.specularEnable;
+			if (ov & kRsOvColorWrite)     desc.colorWrite     = s_bgfxRsOverrides.colorWrite;
+		}
+		else
+		{
+			ShaderClass::ShaderDirty = false;
+		}
+
 		b->Set_Shader(desc);
 		render_state_changed &= ~SHADER_CHANGED;
 	}
@@ -4932,6 +5153,13 @@ namespace
 
 void DX8Wrapper::Set_Light(unsigned index, const D3DLIGHT8* light)
 {
+	if (index < 4)
+	{
+		render_state.LightEnable[index] = (light != nullptr);
+		if (light != nullptr)
+			render_state.Lights[index] = To_RenderLight(*light);
+	}
+
 	IRenderBackend* b = RenderBackendRuntime::Get_Active();
 	if (b == nullptr)
 		return;
@@ -4976,9 +5204,6 @@ void DX8Wrapper::Set_Light(unsigned index, const D3DLIGHT8* light)
 
 void DX8Wrapper::Set_Light(unsigned index, const LightClass& light)
 {
-	IRenderBackend* b = RenderBackendRuntime::Get_Active();
-	if (b == nullptr)
-		return;
 	LightDesc desc;
 	desc.type = TranslateLightType(light.Get_Type());
 
@@ -5015,6 +5240,26 @@ void DX8Wrapper::Set_Light(unsigned index, const LightClass& light)
 
 	desc.attenuationRange = light.Get_Attenuation_Range();
 
+	if (index < 4)
+	{
+		RenderLight rl;
+		rl.Type      = (light.Get_Type() == LightClass::POINT) ? RenderLightType::POINT
+		             : (light.Get_Type() == LightClass::SPOT)  ? RenderLightType::SPOT
+		                                                       : RenderLightType::DIRECTIONAL;
+		rl.Diffuse   = diffuse * intensity;
+		rl.Ambient   = ambient * intensity;
+		rl.Specular  = spec * intensity;
+		rl.Position  = pos;
+		rl.Direction = dir;
+		rl.Range     = desc.attenuationRange;
+		render_state.Lights[index] = rl;
+		render_state.LightEnable[index] = true;
+	}
+
+	IRenderBackend* b = RenderBackendRuntime::Get_Active();
+	if (b == nullptr)
+		return;
+
 	// Phase 5h.10 — spot cone. LightClass stores one half-angle cos
 	// (`Get_Spot_Angle_Cos`); emulate a soft edge by shrinking the inner
 	// cone 0.04 cos (~5° off-axis) while keeping it tighter than the
@@ -5034,41 +5279,41 @@ void DX8Wrapper::Set_Light(unsigned index, const LightClass& light)
 
 void DX8Wrapper::Set_Light_Environment(LightEnvironmentClass* env)
 {
-	// Phase 5h.8 — full iteration. The DX8 body at dx8wrapper.cpp:3065 walks
-	// env->Get_Light_Count() building RenderLight entries; the bgfx branch
-	// mirrors that but emits LightDesc directly to the backend. Scene-global
-	// ambient is collapsed to a scalar and folded into slot 0's ambient term
-	// (the uber-shader's per-slot ambient accumulator already folds slot 0's
-	// ambient as the global term, matching how `tst_bgfx_multilight` drives
-	// lighting). Slots past Get_Light_Count() up to kMaxBackendLights are
-	// explicitly disabled each frame so stale state from a prior object's
-	// env doesn't leak into the next draw.
-
 	Light_Environment = env;
 
-	IRenderBackend* b = RenderBackendRuntime::Get_Active();
-	if (b == nullptr)
-		return;
-
-	// Both LightEnvironmentClass::MAX_LIGHTS and the backend's slot count are
-	// 4 by design; keep this literal so the mismatch surfaces loudly if either
-	// changes.
 	constexpr unsigned kMaxBackendLights = 4;
+
+	IRenderBackend* b = RenderBackendRuntime::Get_Active();
 
 	if (env == nullptr)
 	{
 		for (unsigned i = 0; i < kMaxBackendLights; ++i)
-			b->Set_Light(i, nullptr);
+		{
+			render_state.LightEnable[i] = false;
+			if (b)
+				b->Set_Light(i, nullptr);
+		}
+		if (b)
+		{
+			const float zero[3] = { 0.0f, 0.0f, 0.0f };
+			b->Set_Scene_Ambient(zero);
+		}
 		return;
 	}
 
 	const int lightCount = env->Get_Light_Count();
 	const Vector3 sceneAmbient = env->Get_Equivalent_Ambient();
 	const float ambientScalar = LuminanceOf(sceneAmbient);
+	if (b)
+	{
+		const float ambRgb[3] = { sceneAmbient.X, sceneAmbient.Y, sceneAmbient.Z };
+		b->Set_Scene_Ambient(ambRgb);
+	}
 
 	for (int i = 0; i < lightCount && i < int(kMaxBackendLights); ++i)
 	{
 		LightDesc desc;
+		RenderLight rl;
 		if (env->isPointLight(i))
 		{
 			desc.type        = LightDesc::LIGHT_POINT;
@@ -5083,15 +5328,16 @@ void DX8Wrapper::Set_Light_Environment(LightEnvironmentClass* env)
 			desc.position[2]    = c.Z;
 			desc.attenuationRange = env->getPointOrad(i);
 			desc.ambient        = LuminanceOf(a);
+			rl.Type             = RenderLightType::POINT;
+			rl.Diffuse          = d;
+			rl.Ambient          = a;
+			rl.Position         = c;
+			rl.Range            = desc.attenuationRange;
 		}
 		else
 		{
 			desc.type = LightDesc::LIGHT_DIRECTIONAL;
 			const Vector3& d   = env->Get_Light_Diffuse(i);
-			// LightEnvironmentClass stores the light-to-object direction; the
-			// DX8 body at dx8wrapper.cpp:3091 negates it to get the
-			// conventional "direction light points toward surface". The bgfx
-			// shader expects the same sense.
 			const Vector3  dir = -env->Get_Light_Direction(i);
 			desc.color[0] = d.X;
 			desc.color[1] = d.Y;
@@ -5100,38 +5346,32 @@ void DX8Wrapper::Set_Light_Environment(LightEnvironmentClass* env)
 			desc.direction[1] = dir.Y;
 			desc.direction[2] = dir.Z;
 			desc.ambient      = 0.0f;
+			rl.Type           = RenderLightType::DIRECTIONAL;
+			rl.Diffuse        = d;
+			rl.Direction      = dir;
 		}
 		if (i == 0)
 		{
-			desc.ambient += ambientScalar;   // fold scene-ambient into slot 0
-			// Phase 5h.11 — mirror the DX8 body's slot-0 hardcoded specular
-			// (dx8wrapper.cpp:3095 inside the DX8 branch). Keeps DX8 and
-			// bgfx renderings of LightEnvironment-lit objects consistent.
+			desc.ambient += ambientScalar;
 			desc.specular[0] = 1.0f;
 			desc.specular[1] = 1.0f;
 			desc.specular[2] = 1.0f;
+			rl.Specular      = Vector3(1.0f, 1.0f, 1.0f);
 		}
 		desc.intensity = 1.0f;
-		b->Set_Light(static_cast<unsigned>(i), &desc);
+		render_state.Lights[i] = rl;
+		render_state.LightEnable[i] = true;
+		if (b)
+			b->Set_Light(static_cast<unsigned>(i), &desc);
 	}
 
 	unsigned firstDisabled = static_cast<unsigned>(lightCount);
-	if (lightCount == 0 && ambientScalar > 0.0f)
-	{
-		// BgfxBackend reads globalAmbient from slot 0 when enabled; keep slot 0
-		// active with zero diffuse so ambient-only environments don't turn black.
-		LightDesc ambOnly;
-		ambOnly.type      = LightDesc::LIGHT_DIRECTIONAL;
-		ambOnly.color[0]  = ambOnly.color[1] = ambOnly.color[2] = 0.0f;
-		ambOnly.ambient   = ambientScalar;
-		ambOnly.intensity = 1.0f;
-		b->Set_Light(0, &ambOnly);
-		firstDisabled = 1;
-	}
-
-	// Disable trailing slots so stale state doesn't leak from a prior env.
 	for (unsigned i = firstDisabled; i < kMaxBackendLights; ++i)
-		b->Set_Light(i, nullptr);
+	{
+		render_state.LightEnable[i] = false;
+		if (b)
+			b->Set_Light(i, nullptr);
+	}
 }
 
 // Phase 5h.17/18 — Draw_Triangles bgfx path. Routes both sorting-type VBs
@@ -5148,11 +5388,11 @@ namespace
 	{
 		d.stride    = sizeof(VertexFormatXYZNDUV2);
 		d.attrCount = 5;
-		d.attrs[0] = { VertexAttributeDesc::SEM_POSITION,  VertexAttributeDesc::TYPE_FLOAT32,          3, 0, offsetof(VertexFormatXYZNDUV2, x)       };
-		d.attrs[1] = { VertexAttributeDesc::SEM_NORMAL,    VertexAttributeDesc::TYPE_FLOAT32,          3, 0, offsetof(VertexFormatXYZNDUV2, nx)      };
-		d.attrs[2] = { VertexAttributeDesc::SEM_COLOR0,    VertexAttributeDesc::TYPE_UINT8_NORMALIZED, 4, 0, offsetof(VertexFormatXYZNDUV2, diffuse) };
-		d.attrs[3] = { VertexAttributeDesc::SEM_TEXCOORD0, VertexAttributeDesc::TYPE_FLOAT32,          2, 0, offsetof(VertexFormatXYZNDUV2, u1)      };
-		d.attrs[4] = { VertexAttributeDesc::SEM_TEXCOORD1, VertexAttributeDesc::TYPE_FLOAT32,          2, 0, offsetof(VertexFormatXYZNDUV2, u2)      };
+		d.attrs[0] = { VertexAttributeDesc::SEM_POSITION,  VertexAttributeDesc::TYPE_FLOAT32,               3, 0, offsetof(VertexFormatXYZNDUV2, x)       };
+		d.attrs[1] = { VertexAttributeDesc::SEM_NORMAL,    VertexAttributeDesc::TYPE_FLOAT32,               3, 0, offsetof(VertexFormatXYZNDUV2, nx)      };
+		d.attrs[2] = { VertexAttributeDesc::SEM_COLOR0,    VertexAttributeDesc::TYPE_UINT8_BGRA_NORMALIZED, 4, 0, offsetof(VertexFormatXYZNDUV2, diffuse) };
+		d.attrs[3] = { VertexAttributeDesc::SEM_TEXCOORD0, VertexAttributeDesc::TYPE_FLOAT32,               2, 0, offsetof(VertexFormatXYZNDUV2, u1)      };
+		d.attrs[4] = { VertexAttributeDesc::SEM_TEXCOORD1, VertexAttributeDesc::TYPE_FLOAT32,               2, 0, offsetof(VertexFormatXYZNDUV2, u2)      };
 	}
 
 	// Phase 5h.18 — translate a D3DFVF bitmask to a VertexLayoutDesc. The
@@ -5184,7 +5424,7 @@ namespace
 		if (fvf & D3DFVF_NORMAL)
 			add(VertexAttributeDesc::SEM_NORMAL, VertexAttributeDesc::TYPE_FLOAT32, 3, sizeof(float) * 3);
 		if (fvf & D3DFVF_DIFFUSE)
-			add(VertexAttributeDesc::SEM_COLOR0, VertexAttributeDesc::TYPE_UINT8_NORMALIZED, 4, sizeof(unsigned));
+			add(VertexAttributeDesc::SEM_COLOR0, VertexAttributeDesc::TYPE_UINT8_BGRA_NORMALIZED, 4, sizeof(unsigned));
 		if (fvf & D3DFVF_SPECULAR)
 			off += sizeof(unsigned);   // skip specular (no shader slot today)
 
@@ -5309,13 +5549,111 @@ void DX8Wrapper::Draw_Triangles(unsigned short start_index,
 	}
 }
 
-void DX8Wrapper::Draw_Strip(unsigned short, unsigned short, unsigned short, unsigned short)
+void DX8Wrapper::Draw_Strip(unsigned short start_index,
+                             unsigned short polygon_count,
+                             unsigned short min_vertex_index,
+                             unsigned short vertex_count)
 {
-	// Phase 5h.17 — triangle-strip routing deferred. The uber-shader expects
-	// triangle-list primitives, and the main game draw path uses
-	// Draw_Triangles for mesh geometry (strips are used only by a few
-	// particle passes). Adding a strip code path can wait for a strip-heavy
-	// renderer surface to need it.
+	IRenderBackend* b = RenderBackendRuntime::Get_Active();
+	if (b == nullptr || polygon_count == 0)
+		return;
+
+	Apply_Render_State_Changes();
+
+	VertexBufferClass* vb = render_state.vertex_buffers[0];
+	IndexBufferClass*  ib = render_state.index_buffer;
+	if (vb == nullptr || ib == nullptr)
+		return;
+
+	const unsigned vbType = vb->Type();
+	const unsigned ibType = ib->Type();
+
+	const uint8_t* vertBytes = nullptr;
+	unsigned       stride    = 0;
+	VertexLayoutDesc layout;
+	bool layoutOk = false;
+
+	if (vbType == BUFFER_TYPE_SORTING || vbType == BUFFER_TYPE_DYNAMIC_SORTING)
+	{
+		auto* sortVB = static_cast<SortingVertexBufferClass*>(vb);
+		vertBytes = reinterpret_cast<const uint8_t*>(sortVB->VertexBuffer);
+		stride    = sizeof(VertexFormatXYZNDUV2);
+		FillSortingLayout(layout);
+		layoutOk  = (vertBytes != nullptr);
+	}
+	else if (vbType == BUFFER_TYPE_DX8 || vbType == BUFFER_TYPE_DYNAMIC_DX8)
+	{
+		auto* dxVB = static_cast<DX8VertexBufferClass*>(vb);
+		vertBytes = dxVB->Get_Cpu_Shadow();
+		stride    = vb->FVF_Info().Get_FVF_Size();
+		layoutOk  = (vertBytes != nullptr) &&
+		            FillLayoutFromFVF(layout, vb->FVF_Info().Get_FVF(), stride);
+	}
+	if (!layoutOk)
+		return;
+
+	const unsigned short* inds = nullptr;
+	if (ibType == BUFFER_TYPE_SORTING || ibType == BUFFER_TYPE_DYNAMIC_SORTING)
+		inds = static_cast<SortingIndexBufferClass*>(ib)->index_buffer;
+	else if (ibType == BUFFER_TYPE_DX8 || ibType == BUFFER_TYPE_DYNAMIC_DX8)
+		inds = static_cast<DX8IndexBufferClass*>(ib)->Get_Cpu_Shadow();
+	if (inds == nullptr)
+		return;
+
+	const unsigned baseVert = static_cast<unsigned>(render_state.vba_offset)
+	                        + static_cast<unsigned>(render_state.index_base_offset);
+	unsigned effectiveMin   = min_vertex_index;
+	unsigned effectiveCount = vertex_count;
+	if (effectiveCount < 3)
+	{
+		effectiveMin = 0;
+		if (vbType == BUFFER_TYPE_DYNAMIC_DX8 || vbType == BUFFER_TYPE_DYNAMIC_SORTING)
+		{
+			effectiveCount = render_state.vba_count;
+		}
+		else
+		{
+			const unsigned totalVerts = vb->Get_Vertex_Count();
+			effectiveCount = (totalVerts > baseVert) ? (totalVerts - baseVert) : 0;
+		}
+	}
+	if (effectiveCount == 0)
+		return;
+
+	const unsigned short* stripIdx  = inds + render_state.iba_offset + start_index;
+	const uint8_t*        firstVert = vertBytes + (baseVert + effectiveMin) * stride;
+
+	// Expand triangle strip to triangle list, flipping winding on odd polygons
+	// and dropping degenerate stitching triangles.
+	static std::vector<uint16_t> s_stripTriIdx;
+	s_stripTriIdx.clear();
+	s_stripTriIdx.reserve(static_cast<size_t>(polygon_count) * 3u);
+	for (unsigned p = 0; p < polygon_count; ++p)
+	{
+		const uint16_t i0 = static_cast<uint16_t>(stripIdx[p + 0] - effectiveMin);
+		const uint16_t i1 = static_cast<uint16_t>(stripIdx[p + 1] - effectiveMin);
+		const uint16_t i2 = static_cast<uint16_t>(stripIdx[p + 2] - effectiveMin);
+		if (i0 == i1 || i1 == i2 || i0 == i2)
+			continue;
+		if ((p & 1u) == 0u)
+		{
+			s_stripTriIdx.push_back(i0);
+			s_stripTriIdx.push_back(i1);
+			s_stripTriIdx.push_back(i2);
+		}
+		else
+		{
+			s_stripTriIdx.push_back(i0);
+			s_stripTriIdx.push_back(i2);
+			s_stripTriIdx.push_back(i1);
+		}
+	}
+	if (s_stripTriIdx.empty())
+		return;
+
+	b->Draw_Triangles_Dynamic(firstVert, effectiveCount, layout,
+	                          s_stripTriIdx.data(),
+	                          static_cast<unsigned>(s_stripTriIdx.size()));
 }
 void DX8Wrapper::Draw_Sorting_IB_VB(unsigned, unsigned short, unsigned short, unsigned short, unsigned short) {}
 void DX8Wrapper::Draw(unsigned, unsigned short, unsigned short, unsigned short, unsigned short) {}
@@ -5367,6 +5705,9 @@ bool DX8Wrapper::Registry_Load_Render_Device(const char*, char*, int, int&, int&
 void DX8Wrapper::Invalidate_Cached_Render_States() {
 	memset(RenderStates, 0xFF, sizeof(RenderStates));
 	memset(TextureStageStates, 0xFF, sizeof(TextureStageStates));
+	s_bgfxRsOverrides.mask = 0;
+	ShaderClass::Invalidate();
+	render_state_changed |= SHADER_CHANGED;
 }
 
 WW3DFormat DX8Wrapper::getBackBufferFormat() { return WW3D_FORMAT_UNKNOWN; }
@@ -5414,43 +5755,49 @@ bool DX8Wrapper::Set_Any_Render_Device()
 	                                  ResolutionHeight ? ResolutionHeight : 600,
 	                                  true /* windowed */);
 }
-bool DX8Wrapper::Set_Render_Device(const char*, int w, int h, int, int windowed, bool)
+bool DX8Wrapper::Set_Render_Device(const char*, int w, int h, int bits, int windowed, bool resize_window)
 {
-	ResolutionWidth  = w > 0 ? w : ResolutionWidth;
-	ResolutionHeight = h > 0 ? h : ResolutionHeight;
-	IsWindowed       = (windowed != 0);
+	if (w > 0) ResolutionWidth = w;
+	if (h > 0) ResolutionHeight = h;
+	if (bits > 0) BitDepth = bits;
+	if (windowed >= 0) IsWindowed = (windowed != 0);
 	return BgfxBootstrap::Ensure_Init(s_pendingHwnd,
 	                                  ResolutionWidth,
 	                                  ResolutionHeight,
-	                                  IsWindowed);
+	                                  IsWindowed,
+	                                  resize_window);
 }
-bool DX8Wrapper::Set_Render_Device(int, int w, int h, int, int windowed, bool, bool, bool)
+bool DX8Wrapper::Set_Render_Device(int, int w, int h, int bits, int windowed, bool resize_window, bool, bool)
 {
-	ResolutionWidth  = w > 0 ? w : ResolutionWidth;
-	ResolutionHeight = h > 0 ? h : ResolutionHeight;
-	IsWindowed       = (windowed != 0);
+	if (w > 0) ResolutionWidth = w;
+	if (h > 0) ResolutionHeight = h;
+	if (bits > 0) BitDepth = bits;
+	if (windowed >= 0) IsWindowed = (windowed != 0);
 	return BgfxBootstrap::Ensure_Init(s_pendingHwnd,
 	                                  ResolutionWidth,
 	                                  ResolutionHeight,
-	                                  IsWindowed);
+	                                  IsWindowed,
+	                                  resize_window);
 }
 bool DX8Wrapper::Set_Next_Render_Device() { return false; }
-bool DX8Wrapper::Toggle_Windowed() { return false; }
+bool DX8Wrapper::Toggle_Windowed() { return Set_Device_Resolution(-1, -1, -1, !IsWindowed, true); }
 int  DX8Wrapper::Get_Render_Device_Count() { return 0; }
 int  DX8Wrapper::Get_Render_Device() { return 0; }
 const RenderDeviceDescClass& DX8Wrapper::Get_Render_Device_Desc(int) { static RenderDeviceDescClass d; return d; }
 const char* DX8Wrapper::Get_Render_Device_Name(int) { return "bgfx"; }
-bool DX8Wrapper::Set_Device_Resolution(int w, int h, int, int, bool windowed)
+bool DX8Wrapper::Set_Device_Resolution(int w, int h, int bits, int windowed, bool resize_window)
 {
-	ResolutionWidth  = w > 0 ? w : ResolutionWidth;
-	ResolutionHeight = h > 0 ? h : ResolutionHeight;
-	IsWindowed       = windowed;
+	if (w > 0) ResolutionWidth = w;
+	if (h > 0) ResolutionHeight = h;
+	if (bits > 0) BitDepth = bits;
+	if (windowed >= 0) IsWindowed = (windowed != 0);
 	// If bgfx is already up, Ensure_Init with new dims triggers Reset in
-	// place; otherwise it's a no-op until Init brings the hwnd.
+	// place (and resizes/toggles fullscreen on the SDL window when requested).
 	return BgfxBootstrap::Ensure_Init(s_pendingHwnd,
 	                                  ResolutionWidth,
 	                                  ResolutionHeight,
-	                                  IsWindowed);
+	                                  IsWindowed,
+	                                  resize_window);
 }
 void DX8Wrapper::Get_Device_Resolution(int& w, int& h, int& bits, bool& windowed)
 { w = ResolutionWidth; h = ResolutionHeight; bits = BitDepth; windowed = IsWindowed; }

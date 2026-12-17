@@ -412,11 +412,11 @@ void UnicodeString::format_va(const UnicodeString& format, va_list args)
 
 // -----------------------------------------------------
 #ifndef _WIN32
-// On macOS/glibc, vswprintf treats `%s` as `char*` and `%ls` as `wchar_t*`.
-// The original Windows code uses `%s` with WideChar* args (Win32 swprintf
-// convention) and `%hs` for narrow args. Translate the format string in-place:
-// `%s` → `%ls`, `%hs` → `%s`. Without this, every `%s` truncates a wide
-// argument to its first byte, producing single-letter tooltips/strings on Mac.
+// On macOS/glibc, vswprintf treats `%s` as `char*`, `%S`/`%ls` as `wchar_t*`,
+// `%c` as `char`, and `%C`/`%lc` as `wchar_t`. The original Windows code uses
+// `%s` for WideChar*, `%S`/`%hs` for narrow char*, `%c` for WideChar, and
+// `%C`/`%hc` for narrow char. Translate in-place so Win32 format strings work
+// identically on POSIX without OOB reads or truncation.
 static void translateFormatForPosixWide(const WideChar* in, WideChar* out, size_t outCap)
 {
 	size_t o = 0;
@@ -444,11 +444,33 @@ static void translateFormatForPosixWide(const WideChar* in, WideChar* out, size_
 			out[o++] = L's';
 			++p;
 		}
+		else if (spec == L'h' && (*p == L'c' || *p == L'C'))
+		{
+			// %hc / %hC → %c (narrow char)
+			out[o++] = L'c';
+			++p;
+		}
+		else if (spec == L'S')
+		{
+			// Win32 %S (narrow char*) → POSIX %s
+			out[o++] = L's';
+		}
 		else if (spec == L's')
 		{
-			// %s → %ls (wide string)
+			// Win32 %s (wide wchar_t*) → POSIX %ls
 			out[o++] = L'l';
 			out[o++] = L's';
+		}
+		else if (spec == L'C')
+		{
+			// Win32 %C (narrow char) → POSIX %c
+			out[o++] = L'c';
+		}
+		else if (spec == L'c')
+		{
+			// Win32 %c (wide wchar_t) → POSIX %lc
+			out[o++] = L'l';
+			out[o++] = L'c';
 		}
 		else
 		{

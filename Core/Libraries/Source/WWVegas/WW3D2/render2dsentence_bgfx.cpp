@@ -179,8 +179,8 @@ const char* const kFallbackFontsBold[] = {
 
 std::unordered_map<std::string, std::shared_ptr<TTFBlob>>& blobCache()
 {
-	static std::unordered_map<std::string, std::shared_ptr<TTFBlob>> c;
-	return c;
+	static auto* c = new std::unordered_map<std::string, std::shared_ptr<TTFBlob>>();
+	return *c;
 }
 
 std::shared_ptr<TTFBlob> loadTTF(const char* familyName, bool bold)
@@ -298,8 +298,8 @@ unsigned atlasEdgeForScale(float rasterScale)
 
 std::unordered_map<const FontCharsClass*, FontImpl*>& fontImplTable()
 {
-	static std::unordered_map<const FontCharsClass*, FontImpl*> t;
-	return t;
+	static auto* t = new std::unordered_map<const FontCharsClass*, FontImpl*>();
+	return *t;
 }
 
 FontImpl* getImpl(const FontCharsClass* owner)
@@ -334,8 +334,8 @@ struct SentenceImpl {
 
 std::unordered_map<const Render2DSentenceClass*, SentenceImpl*>& sentenceImplTable()
 {
-	static std::unordered_map<const Render2DSentenceClass*, SentenceImpl*> t;
-	return t;
+	static auto* t = new std::unordered_map<const Render2DSentenceClass*, SentenceImpl*>();
+	return *t;
 }
 
 SentenceImpl* getSentenceImpl(const Render2DSentenceClass* owner, bool create)
@@ -831,15 +831,22 @@ Vector2 Render2DSentenceClass::Get_Text_Extents(const WCHAR* text)
 	FontImpl* f = getImpl(Font);
 	if (!f) return Vector2(0, 0);
 
-	float w = 0;
-	float h = static_cast<float>(f->lineHeightPx);
+	float curW = 0;
+	float maxW = 0;
+	int lines = 1;
 	for (const WCHAR* p = text; *p; ) {
 		uint32_t c = nextCodepoint(p);
-		if (c == static_cast<uint32_t>('\n')) continue;
+		if (c == static_cast<uint32_t>('\n')) {
+			maxW = std::max(maxW, curW);
+			curW = 0;
+			++lines;
+			continue;
+		}
 		if (c == static_cast<uint32_t>('&') && ParseHotKey) continue;
-		w += static_cast<float>(glyphAdvanceLogical(f, c));
+		curW += static_cast<float>(glyphAdvanceLogical(f, c));
 	}
-	return Vector2(w, h);
+	maxW = std::max(maxW, curW);
+	return Vector2(maxW, static_cast<float>(f->lineHeightPx * lines));
 }
 
 Vector2 Render2DSentenceClass::Get_Formatted_Text_Extents(const WCHAR* text)
@@ -851,20 +858,58 @@ Vector2 Render2DSentenceClass::Get_Formatted_Text_Extents(const WCHAR* text)
 	float curLine = 0;
 	float maxW = 0;
 	int lines = 1;
+	float wordStartX = 0;
+	float lastSpaceX = 0;
+	bool hasBreakOnLine = false;
+
 	for (const WCHAR* p = text; *p; ) {
 		uint32_t c = nextCodepoint(p);
 		if (c == static_cast<uint32_t>('\n')) {
 			maxW = std::max(maxW, curLine);
 			curLine = 0;
+			wordStartX = 0;
+			lastSpaceX = 0;
+			hasBreakOnLine = false;
 			++lines;
 			continue;
 		}
 		if (c == static_cast<uint32_t>('&') && ParseHotKey) continue;
 		const float advance = static_cast<float>(glyphAdvanceLogical(f, c));
-		if (WrapWidth > 0.0f && curLine + advance > WrapWidth) {
-			maxW = std::max(maxW, curLine);
-			curLine = 0;
-			++lines;
+
+		if (c == static_cast<uint32_t>(' ') || c == static_cast<uint32_t>('\t')) {
+			if (WrapWidth > 0.0f && curLine + advance > WrapWidth && curLine > 0) {
+				maxW = std::max(maxW, curLine);
+				curLine = 0;
+				wordStartX = 0;
+				lastSpaceX = 0;
+				hasBreakOnLine = false;
+				++lines;
+				continue;
+			}
+			lastSpaceX = curLine;
+			curLine += advance;
+			wordStartX = curLine;
+			hasBreakOnLine = true;
+			continue;
+		}
+
+		if (WrapWidth > 0.0f && curLine + advance > WrapWidth && curLine > 0) {
+			if (!useHardWordWrap && hasBreakOnLine) {
+				const float wordW = curLine - wordStartX;
+				maxW = std::max(maxW, lastSpaceX);
+				curLine = wordW;
+				wordStartX = 0;
+				lastSpaceX = 0;
+				hasBreakOnLine = false;
+				++lines;
+			} else {
+				maxW = std::max(maxW, curLine);
+				curLine = 0;
+				wordStartX = 0;
+				lastSpaceX = 0;
+				hasBreakOnLine = false;
+				++lines;
+			}
 		}
 		curLine += advance;
 	}
@@ -898,26 +943,34 @@ void Render2DSentenceClass::Build_Sentence(const WCHAR* text, int* hkX, int* hkY
 	float maxX = 0;
 	bool pendingHotkey = false;
 	int lineStartIndex = 0;
+	int wordStartQuadIndex = 0;
+	float wordStartPenX = 0;
+	float lastSpacePenX = 0;
+	bool hasBreakOnLine = false;
 
-	auto finishLine = [&](float lineWidth) {
+	auto finishLineRange = [&](float lineWidth, int endQuadIndex) {
 		if (Centered) {
 			const float shift = -lineWidth * 0.5f;
-			for (int i = lineStartIndex; i < static_cast<int>(impl->quads.size()); ++i) {
+			for (int i = lineStartIndex; i < endQuadIndex; ++i) {
 				impl->quads[i].local.Left  += shift;
 				impl->quads[i].local.Right += shift;
 			}
 		}
 		if (lineWidth > maxX) maxX = lineWidth;
-		lineStartIndex = static_cast<int>(impl->quads.size());
+		lineStartIndex = endQuadIndex;
 	};
 
 	for (const WCHAR* p = text; *p; ) {
 		uint32_t c = nextCodepoint(p);
 
 		if (c == static_cast<uint32_t>('\n')) {
-			finishLine(penX);
+			finishLineRange(penX, static_cast<int>(impl->quads.size()));
 			penX = 0;
 			penY += lineH;
+			wordStartQuadIndex = lineStartIndex;
+			wordStartPenX = 0;
+			lastSpacePenX = 0;
+			hasBreakOnLine = false;
 			continue;
 		}
 		if (ParseHotKey && c == static_cast<uint32_t>('&')) {
@@ -928,10 +981,58 @@ void Render2DSentenceClass::Build_Sentence(const WCHAR* text, int* hkX, int* hkY
 		GlyphInfo* gi = lookupOrRasterize(f, c);
 		if (!gi) continue;
 
-		if (WrapWidth > 0.0f && penX + static_cast<float>(gi->advance) > WrapWidth && penX > 0) {
-			finishLine(penX);
-			penX = 0;
-			penY += lineH;
+		const float adv = static_cast<float>(gi->advance);
+		if (c == static_cast<uint32_t>(' ') || c == static_cast<uint32_t>('\t')) {
+			if (WrapWidth > 0.0f && penX + adv > WrapWidth && penX > 0) {
+				finishLineRange(penX, static_cast<int>(impl->quads.size()));
+				penX = 0;
+				penY += lineH;
+				wordStartQuadIndex = lineStartIndex;
+				wordStartPenX = 0;
+				lastSpacePenX = 0;
+				hasBreakOnLine = false;
+				pendingHotkey = false;
+				continue;
+			}
+			lastSpacePenX = penX;
+			penX += adv;
+			wordStartPenX = penX;
+			wordStartQuadIndex = static_cast<int>(impl->quads.size());
+			hasBreakOnLine = true;
+			pendingHotkey = false;
+			continue;
+		}
+
+		if (WrapWidth > 0.0f && penX + adv > WrapWidth && penX > 0) {
+			if (!useHardWordWrap && hasBreakOnLine) {
+				const float wordW = penX - wordStartPenX;
+				finishLineRange(lastSpacePenX, wordStartQuadIndex);
+				for (int i = wordStartQuadIndex; i < static_cast<int>(impl->quads.size()); ++i) {
+					impl->quads[i].local.Left   -= wordStartPenX;
+					impl->quads[i].local.Right  -= wordStartPenX;
+					impl->quads[i].local.Top    += lineH;
+					impl->quads[i].local.Bottom += lineH;
+				}
+				if (impl->hotKeyGlyphIndex >= wordStartQuadIndex) {
+					impl->hotKeyX -= wordStartPenX;
+					impl->hotKeyY += lineH;
+					if (hkX) *hkX = static_cast<int>(impl->hotKeyX);
+					if (hkY) *hkY = static_cast<int>(impl->hotKeyY);
+				}
+				penX = wordW;
+				penY += lineH;
+				wordStartPenX = 0;
+				lastSpacePenX = 0;
+				hasBreakOnLine = false;
+			} else {
+				finishLineRange(penX, static_cast<int>(impl->quads.size()));
+				penX = 0;
+				penY += lineH;
+				wordStartQuadIndex = lineStartIndex;
+				wordStartPenX = 0;
+				lastSpacePenX = 0;
+				hasBreakOnLine = false;
+			}
 		}
 
 		if (!gi->missing && gi->bitmapW > 0 && gi->bitmapH > 0) {
@@ -952,10 +1053,10 @@ void Render2DSentenceClass::Build_Sentence(const WCHAR* text, int* hkX, int* hkY
 				if (hkY) *hkY = static_cast<int>(penY);
 			}
 		}
-		penX += static_cast<float>(gi->advance);
+		penX += adv;
 		pendingHotkey = false;
 	}
-	finishLine(penX);
+	finishLineRange(penX, static_cast<int>(impl->quads.size()));
 
 	impl->contentW = maxX;
 	impl->contentH = penY + lineH;

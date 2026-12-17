@@ -1033,13 +1033,15 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			GameWindow *control = (GameWindow *)mData1;
 			Int controlID = control->winGetWindowId();
 
-			// Play hover SFX directly. Vanilla relies on map-script hooks
-			// (signalUIInteract below) to fire the audio, which the BGFX/SDL
-			// shell does not exercise reliably; submenus like ChallengeMenu
-			// already trigger GUILogoMouseOver from their own GBM_MOUSE_ENTERING.
-			AudioEventRTS hoverSound("GUILogoMouseOver");
-			if (TheAudio)
+#ifndef RTS_RENDERER_DX8
+			// Only emit a fallback hover SFX when the shellmap isn't running
+			// (otherwise ShellMapMD's signalUIInteract hooks already play it).
+			if (TheAudio && (!TheGlobalData || !TheGlobalData->m_shellMapOn))
+			{
+				AudioEventRTS hoverSound("GUILogoMouseOver");
 				TheAudio->addAudioEvent(&hoverSound);
+			}
+#endif
 
 			if(controlID == onlineID)
 			{

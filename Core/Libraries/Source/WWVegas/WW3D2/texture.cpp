@@ -135,6 +135,11 @@ TextureBaseClass::~TextureBaseClass()
 	// BgfxRenderTarget stays 0 in DX8 mode and on file-loaded / non-RT
 	// procedural textures, so this is a cheap null-check elsewhere.
 #ifndef RTS_RENDERER_DX8
+	if (BgfxBackingSurface != nullptr)
+	{
+		BgfxBackingSurface->Set_Associated_Texture(0);
+		REF_PTR_RELEASE(BgfxBackingSurface);
+	}
 	if (BgfxRenderTarget != 0)
 	{
 		if (IRenderBackend* b = RenderBackendRuntime::Get_Active())
@@ -186,6 +191,26 @@ void TextureBaseClass::Set_HSV_Shift(const Vector3 &hsv_shift)
 	HSVShift=hsv_shift;
 }
 
+void TextureBaseClass::Set_Bgfx_Backing_Surface(SurfaceClass* surface) const
+{
+#ifndef RTS_RENDERER_DX8
+	if (BgfxBackingSurface == surface)
+		return;
+	if (BgfxBackingSurface != nullptr)
+	{
+		BgfxBackingSurface->Set_Associated_Texture(0);
+		REF_PTR_RELEASE(BgfxBackingSurface);
+	}
+	BgfxBackingSurface = surface;
+	if (BgfxBackingSurface != nullptr)
+	{
+		BgfxBackingSurface->Add_Ref();
+	}
+#else
+	(void)surface;
+#endif
+}
+
 void TextureBaseClass::Invalidate()
 {
 	if (TextureLoadTask) {
@@ -207,6 +232,11 @@ void TextureBaseClass::Invalidate()
 	}
 
 #ifndef RTS_RENDERER_DX8
+	if (BgfxBackingSurface != nullptr)
+	{
+		BgfxBackingSurface->Set_Associated_Texture(0);
+		REF_PTR_RELEASE(BgfxBackingSurface);
+	}
 	// Phase 5h.33 — mirror the DX8 "drop the D3DTexture" behavior on the
 	// bgfx side. Only cache-owned (file-loaded) handles are touched here;
 	// procedural handles (which we've already skipped above via the
@@ -215,10 +245,13 @@ void TextureBaseClass::Invalidate()
 	// Next Apply() will re-fetch from the cache via TextureClass::Init.
 	if (BgfxTexture != 0 && BgfxRenderTarget == 0)
 	{
-		const StringClass& path = Get_Full_Path();
-		if (!path.Is_Empty())
+		if (BgfxOwnsHandle)
 		{
-			BgfxTextureCache::Release(path.str());
+			const StringClass& path = Get_Full_Path();
+			if (!path.Is_Empty())
+			{
+				BgfxTextureCache::Release(path.str());
+			}
 		}
 		BgfxTexture = 0;
 	}
@@ -302,6 +335,9 @@ void TextureBaseClass::Load_Locked_Surface()
 
 bool TextureBaseClass::Is_Missing_Texture()
 {
+#ifndef RTS_RENDERER_DX8
+	return Peek_Bgfx_Handle() == 0;
+#else
 	bool flag = false;
 	IDirect3DBaseTexture8 *missing_texture = MissingTexture::_Get_Missing_Texture();
 
@@ -314,6 +350,7 @@ bool TextureBaseClass::Is_Missing_Texture()
 	}
 
 	return flag;
+#endif
 }
 
 // Phase 5h.23 — TextureBaseClass total-accounting + invalidation methods.
@@ -325,8 +362,17 @@ bool TextureBaseClass::Is_Missing_Texture()
 // `#ifdef` guard.
 #include "assetmgr.h"
 
+#ifdef RTS_RENDERER_DX8
+// This throttles submissions to the background texture loading queue.
+static unsigned TexturesAppliedPerFrame;
+const unsigned MAX_TEXTURES_APPLIED_PER_FRAME=2;
+#endif
+
 void TextureBaseClass::Invalidate_Old_Unused_Textures(unsigned invalidation_time_override)
 {
+#ifdef RTS_RENDERER_DX8
+	TexturesAppliedPerFrame = 0;
+#endif
 	if (WW3D::Get_Thumbnail_Enabled() == false) {
 		return;
 	}
@@ -637,6 +683,7 @@ TextureClass::TextureClass
 				if (handle) {
 					Set_Bgfx_Handle(handle);
 					surface->Set_Associated_Texture(handle);
+					Set_Bgfx_Backing_Surface(surface);
 					// Seed the GPU copy with whatever the surface already
 					// holds. A Lock/Unlock cycle is the cheapest way to
 					// route through SurfaceClass's upload path without
@@ -690,6 +737,16 @@ void TextureClass::Init()
 				{
 					if (b->Texture_Mip_Count(handle) <= 1)
 						Filter.Set_Mip_Mapping(TextureFilterClass::FILTER_TYPE_NONE);
+					if (Width == 0 || Height == 0)
+					{
+						uint16_t tw = 0, th = 0;
+						b->Get_Texture_Size(handle, tw, th);
+						if (tw > 0 && th > 0)
+						{
+							Width = tw;
+							Height = th;
+						}
+					}
 				}
 			}
 		}
@@ -928,9 +985,8 @@ void VolumeTextureClass::Apply_New_Surface
 
 const unsigned DEFAULT_INACTIVATION_TIME=20000;
 
-// This throttles submissions to the background texture loading queue.
-static unsigned TexturesAppliedPerFrame;
-const unsigned MAX_TEXTURES_APPLIED_PER_FRAME=2;
+// TexturesAppliedPerFrame / MAX_TEXTURES_APPLIED_PER_FRAME moved above the guard
+// so Invalidate_Old_Unused_Textures() resets TexturesAppliedPerFrame every frame.
 
 
 
